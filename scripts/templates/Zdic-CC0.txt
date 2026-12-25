@@ -1,0 +1,57 @@
+漢典小篆 gap-fill layer — CC0 1.0 Public Domain Dedication
+==========================================================
+
+Source of the bundled glyph outlines
+------------------------------------
+漢典 (zdic.net) 書法 / 小篆 SVGs — https://sf.zdic.net/ (images:
+https://img.zdic.net/zy/xiaozhuan/).
+
+漢典's terms (https://www.zdic.net/terms/), checked 2026-12-25, state:
+
+  漢典依《CC0 1.0 Public Domain Dedication》，將主站字詞典（www.zdic.net）、
+  漢典古籍（gj.zdic.net）、漢典詩詞（sc.zdic.net）、漢典書法（sf.zdic.net）
+  諸部作品，無償貢獻於公共領域，並放棄作品所享之著作權，及一切相關與鄰接
+  之法律權利。上述聲明所指，為漢典依法享有或有權處分相關權利之作品及資料，
+  不及第三方依法享有之權利。
+
+In short: 漢典 dedicates its own 書法 works to the public domain under CC0
+1.0; it cannot dedicate third-party rights it does not hold.
+
+Mirror and per-row provenance
+-----------------------------
+Seal Atlas takes the glyphs from the seal layer of the GitHub mirror
+changweihua/hanzi-glyphs-svg at commit
+0760adbb5ec94dca127dcffbdafcc94321e026dd:
+
+  - glyphs/seal/index.csv (10,591 rows; file name, sha256, source_id, URLs)
+  - glyphs/provenance/seal.jsonl (10,591 rows; every row records
+    "license": "CC0-1.0")
+  - only the 151 glyphs/seal/<cp>.svg files listed in
+    scripts/zdic-fills.json — the identities that had no LXGW or Kaiyuan
+    glyph when this lowest tier was added.
+
+The mirror repository as a whole is not CC0: its root LICENSE covers a
+separate JGW oracle-bone batch and is not used here. No other script layer
+and no other row of the seal layer is fetched or redistributed. The
+zhouyongh/hanzi-glyphs package is not used.
+
+Modifications by Seal Atlas
+---------------------------
+Upstream records that each cleaned SVG had 1, 2 or 8 near-white 漢典
+watermark elements removed from the original zdic image. Seal Atlas then
+converted each SVG path to TrueType quadratic curves and assembled the 151
+glyphs into the renamed, web-only WOFF2 font "seal-atlas-zdic.woff2"
+(CSS family "Seal Atlas Zdic"). Each bundled glyph keeps its source_id,
+source page URL, image URL, SHA-256 values, capture time, watermark-removal
+record, 部次/古文 form label and shared-image list in src/data/glyphs.json.
+These glyphs are unverified gap fills and the lowest glyph tier.
+
+Licence
+-------
+CC0 1.0 Universal (Public Domain Dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+To the extent possible under law, the person who associated a work with
+this deed has dedicated the work to the public domain by waiving all of his
+or her rights to the work worldwide under copyright law, including all
+related and neighboring rights, to the extent allowed by law.

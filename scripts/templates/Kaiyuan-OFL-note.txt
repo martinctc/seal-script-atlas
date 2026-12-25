@@ -1,0 +1,36 @@
+---------------------------------------------------------------------------
+Addendum — Seal Atlas (2026-12-25)
+
+This file is not a copy of the upstream repository's OFL.txt. At the pinned
+commit 97433695858330ec9fdb7de9c4604da2f635eba6, the upstream OFL.txt
+(5,422 bytes) is a rewritten, non-official text: it lacks the official
+Reserved Font Name definition and condition, the "distributed entirely under
+this license" condition, the TERMINATION section and parts of the warranty
+disclaimer. It is therefore not redistributed here.
+
+The official SIL Open Font License 1.1 text above is reproduced from
+https://openfontlicense.org/documents/OFL.txt (4,599 bytes;
+sha256 {sha256}); only the placeholder copyright lines at its head were
+replaced by the upstream copyright line. No Reserved Font Name is claimed.
+
+Seal Atlas relies on the upstream project's own written statements at the
+pinned commit:
+  - README.md: "the fonts are released under the SIL Open Font License 1.1";
+  - README.md: glyphs are traced from public-domain woodblock scans and
+    "可依 OFL 自由修改、再發行" (they may be freely modified and
+    redistributed under the OFL);
+  - AGENTS.md: "Output fonts are released under the SIL Open Font License
+    1.1. The pipeline scripts' license is still to be decided ... The OFL
+    Reserved Font Name is also still to be decided."
+
+Seal Atlas modifications: the upstream SVG outlines were converted to
+TrueType quadratic curves (maximum error 0.8 units), assembled into new web
+fonts under new family names ("Seal Atlas Reviewed" and "Seal Atlas
+Provisional"), and compressed to WOFF2. The upstream copyright line is kept
+in the fonts' name tables. No upstream font binary is bundled.
+
+Residual ambiguity: upstream has no root LICENSE file, glyphs/** carries no
+directory-level licence marker, and the pipeline scripts' licence is
+undecided. Only the SVG glyph sources and provenance metadata are used;
+Seal Atlas does not use upstream scripts. This addendum does not alter the
+licence terms above.

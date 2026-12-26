@@ -1,17 +1,20 @@
 import type {
   AlternativeOption,
+  CandidateReading,
   CandidateResolution,
   CandidateSource,
   GlyphTier,
   Identity,
   RawGlyphData,
   RawSealData,
+  ReasonDetail,
   ResolvedCell,
   ResolvedIdentity,
   ResolvedToken,
   ResolutionResult,
   SealMeta,
   TokenStatus,
+  VariantPair,
 } from "./types";
 
 const HAN = /^\p{Script=Han}$/u;
@@ -171,18 +174,51 @@ function candidateSignature(candidate: CandidateResolution): string {
   return candidate.chars.map((ch) => ch.identityCps.join(",")).join("|");
 }
 
-function describeCandidate(candidate: CandidateResolution): string {
-  const codes = candidate.chars.flatMap((ch) => ch.identityCps).map(codePointLabel);
-  return `${candidate.trad} → ${codes.length > 0 ? codes.join(" ") : "unattested"}`;
-}
-
-function variantPairs(candidate: CandidateResolution): string[] {
+function variantPairs(candidate: CandidateResolution): VariantPair[] {
   return candidate.chars
     .filter((ch) => ch.variantOnly)
-    .map(
-      (ch) =>
-        `${ch.trad} (${charCodeLabel(ch.trad)}) → ${ch.transcription} (${charCodeLabel(ch.transcription)})`,
-    );
+    .map((ch) => ({ trad: ch.trad, transcription: ch.transcription }));
+}
+
+function formatVariantPairEnglish(pair: VariantPair): string {
+  return `${pair.trad} (${charCodeLabel(pair.trad)}) → ${pair.transcription} (${charCodeLabel(
+    pair.transcription,
+  )})`;
+}
+
+function formatReadingEnglish(reading: CandidateReading): string {
+  const codes = reading.identityCps.map(codePointLabel);
+  return `${reading.trad} → ${codes.length > 0 ? codes.join(" ") : "unattested"}`;
+}
+
+/**
+ * Pre-rendered English explanation. The UI renders `reasonDetails` in the
+ * active language; this English form is retained so existing consumers and
+ * tests keep the exact historical strings.
+ */
+function formatReasonEnglish(detail: ReasonDetail): string {
+  switch (detail.code) {
+    case "missing":
+      return `No attested Seal form for “${detail.text}” in Unicode 18.0 SealSources / OpenCC.`;
+    case "unattestedDefault": {
+      const alt = detail.alternativeCount;
+      return `The default reading “${detail.trad}” has no attested Seal form, but ${alt} alternative reading${
+        alt === 1 ? " does" : "s do"
+      }.`;
+    }
+    case "partlyAttested":
+      return `The default reading “${detail.trad}” is only partly attested.`;
+    case "variantReliance":
+      return `The default reading relies on a variant transcription: ${detail.pairs
+        .map(formatVariantPairEnglish)
+        .join(", ")}.`;
+    case "readingsDisagree":
+      return `Readings disagree: ${detail.readings.map(formatReadingEnglish).join("; ")}.`;
+    case "variantMapped":
+      return `Mapped through a variant transcription: ${detail.pairs
+        .map(formatVariantPairEnglish)
+        .join(", ")} → ${detail.identityCps.map(codePointLabel).join(" ")}.`;
+  }
 }
 
 /**
@@ -215,6 +251,7 @@ export function resolveText(index: SealIndex, input: string): ResolutionResult {
       normalized: ch,
       status: "passthrough",
       reasons: [],
+      reasonDetails: [],
       candidates: [],
       cells: [
         {
@@ -300,45 +337,50 @@ export function resolveText(index: SealIndex, input: string): ResolutionResult {
     const defaultIncomplete = primary.chars.some((cc) => cc.identityCps.length === 0);
     const primaryVariantOnly = primary.chars.filter((cc) => cc.variantOnly);
 
-    const reasons: string[] = [];
+    const reasonDetails: ReasonDetail[] = [];
     let status: TokenStatus;
 
     if (allIds.length === 0) {
       status = "missing";
-      reasons.push(
-        `No attested Seal form for “${originalChars.slice(at, at + tokenSpan).join("")}” in Unicode 18.0 SealSources / OpenCC.`,
-      );
+      reasonDetails.push({
+        code: "missing",
+        text: originalChars.slice(at, at + tokenSpan).join(""),
+      });
     } else if (differentReadings || defaultIncomplete) {
       status = "context";
       if (!primary.matches) {
         const matchedAlts = candidates.filter((c) => c.matches).length;
-        reasons.push(
-          `The default reading “${primary.trad}” has no attested Seal form, but ${matchedAlts} alternative reading${matchedAlts === 1 ? " does" : "s do"}.`,
-        );
+        reasonDetails.push({
+          code: "unattestedDefault",
+          trad: primary.trad,
+          alternativeCount: matchedAlts,
+        });
       } else if (defaultIncomplete) {
-        reasons.push(`The default reading “${primary.trad}” is only partly attested.`);
+        reasonDetails.push({ code: "partlyAttested", trad: primary.trad });
       }
       if (primaryVariantOnly.length > 0) {
-        reasons.push(
-          `The default reading relies on a variant transcription: ${variantPairs(primary).join(", ")}.`,
-        );
+        reasonDetails.push({ code: "variantReliance", pairs: variantPairs(primary) });
       }
       if (differentReadings) {
-        reasons.push(
-          `Readings disagree: ${candidates.map(describeCandidate).join("; ")}.`,
-        );
+        reasonDetails.push({
+          code: "readingsDisagree",
+          readings: candidates.map((candidate) => ({
+            trad: candidate.trad,
+            identityCps: candidate.chars.flatMap((cc) => cc.identityCps),
+          })),
+        });
       }
     } else if (primaryVariantOnly.length > 0) {
       status = "variant";
-      reasons.push(
-        `Mapped through a variant transcription: ${variantPairs(primary).join(", ")} → ${primary.chars
-          .flatMap((cc) => cc.identityCps)
-          .map(codePointLabel)
-          .join(" ")}.`,
-      );
+      reasonDetails.push({
+        code: "variantMapped",
+        pairs: variantPairs(primary),
+        identityCps: primary.chars.flatMap((cc) => cc.identityCps),
+      });
     } else {
       status = "direct";
     }
+    const reasons = reasonDetails.map(formatReasonEnglish);
 
     const tokenId = `t${at}`;
     const cells: ResolvedCell[] = primary.chars.map((primaryChar, position) => {
@@ -393,6 +435,7 @@ export function resolveText(index: SealIndex, input: string): ResolutionResult {
       source,
       status,
       reasons,
+      reasonDetails,
       candidates,
       cells,
     });

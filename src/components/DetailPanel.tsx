@@ -1,13 +1,25 @@
 import { commonsUrl, sealData, sealIndex } from "../lib/data";
 import { charCodeLabel, codePointHex, codePointLabel, findToken } from "../lib/engine";
 import {
-  SOURCE_INFO,
-  SOURCE_ORDER,
-  STATUS_INFO,
-  TIER_INFO,
-  formatRadical,
-  truncateMiddle,
-} from "../lib/labels";
+  cczJuanLabel,
+  cczKindLabel,
+  cczSideLabel,
+  cczStatusLabel,
+  cczStatusNote,
+  formatTokenReasons,
+  getCopy,
+  getSourceInfo,
+  getStatusInfo,
+  getTierInfo,
+  localizeEditorialNote,
+  localizeZdicBook,
+  localizeZdicForm,
+  localizeZdicModification,
+  reasonTitleFor,
+  sourceTooltip,
+  type Lang,
+} from "../lib/i18n";
+import { SOURCE_ORDER, formatRadical, truncateMiddle } from "../lib/labels";
 import type {
   CandidateResolution,
   ResolutionResult,
@@ -16,12 +28,14 @@ import type {
   ResolvedToken,
   ZdicProvenance,
 } from "../lib/types";
+import { RichText } from "./RichText";
 import { SealGlyph } from "./SealGlyph";
 
 interface DetailPanelProps {
   result: ResolutionResult;
   cell: ResolvedCell | null;
   showProvisional: boolean;
+  lang: Lang;
 }
 
 interface IdentityCardProps {
@@ -30,34 +44,11 @@ interface IdentityCardProps {
   tag?: string;
   tagTone?: "primary" | "alternative" | "sibling";
   extraNote?: string;
+  lang: Lang;
 }
 
 function formatScore(value: number): string {
   return Number.isFinite(value) ? value.toFixed(3) : "—";
-}
-
-function cczStatusNote(status: string): string {
-  switch (status) {
-    case "approved":
-      return "Manually approved trace in the Kaiyuan dataset.";
-    case "aligned":
-      return "Automatically aligned trace to the CCZ scan; not manually approved.";
-    case "manual":
-      return "Manually entered trace, but not in Kaiyuan’s approved list.";
-    default:
-      return "Trace recorded in the Kaiyuan dataset.";
-  }
-}
-
-function zdicFormLabel(form: ZdicProvenance["form"]): string {
-  switch (form) {
-    case "guwen":
-      return "古文 · Shuowen ancient form";
-    case "zhouwen":
-      return "籀文 · Shuowen Zhou script form";
-    default:
-      return "部次 · regular Shuowen seal form";
-  }
 }
 
 /**
@@ -68,52 +59,54 @@ function zdicFormLabel(form: ZdicProvenance["form"]): string {
 function ZdicProvenanceBox({
   identity,
   zdic,
+  lang,
 }: {
   identity: ResolvedIdentity;
   zdic: ZdicProvenance;
+  lang: Lang;
 }) {
+  const copy = getCopy(lang);
+  const tierInfo = getTierInfo(lang);
   const shared = zdic.sharedWith ?? [];
   const mirrorUrl = `https://github.com/${zdic.sourceId}/blob/${sealData.meta.pinned.hanzi_glyphs_svg}/glyphs/seal/${identity.hex}.svg`;
   return (
     <>
       <p className="provenance-line">
-        <strong>漢典小篆 · unverified gap fill.</strong> From 漢典’s (zdic.net) 書法 · 小篆
-        layer via the <code>{zdic.sourceId}</code> mirror. Bundled only because no LXGW or Kaiyuan
-        glyph exists for this code point; it is not a reviewed witness.
+        <RichText text={copy.detail.zdic.lead(zdic.sourceId)} />
       </p>
       <dl className="provenance-list">
         <div>
-          <dt>Source</dt>
+          <dt>{copy.detail.zdic.source}</dt>
           <dd>
-            <code>{zdic.sourceId}</code> · 漢典 image <code>{zdic.sourceImageId}</code>
+            <RichText text={copy.detail.zdic.sourceValue(zdic.sourceId, zdic.sourceImageId)} />
           </dd>
         </div>
         <div>
-          <dt>Form</dt>
+          <dt>{copy.detail.zdic.form}</dt>
           <dd>
-            {zdicFormLabel(zdic.form)} · <span className="muted">{zdic.book}</span>
+            {localizeZdicForm(zdic.form, lang)} ·{" "}
+            <span className="muted">{localizeZdicBook(zdic.book, lang)}</span>
           </dd>
         </div>
         <div>
-          <dt>Licence</dt>
+          <dt>{copy.detail.zdic.licence}</dt>
           <dd>
-            CC0 1.0 Public Domain Dedication{" "}
-            <span className="muted">
-              (漢典 書法 works; third-party rights are not implied)
-            </span>
+            {copy.detail.zdic.licenceValue}{" "}
+            <span className="muted">{copy.detail.zdic.licenceMuted}</span>
           </dd>
         </div>
         <div>
-          <dt>Captured</dt>
+          <dt>{copy.detail.zdic.captured}</dt>
           <dd>
-            {zdic.capturedAt} · <span className="muted">{zdic.modification}</span>
+            {zdic.capturedAt} ·{" "}
+            <span className="muted">{localizeZdicModification(zdic.modification, lang)}</span>
           </dd>
         </div>
         {shared.length > 0 && (
           <div>
-            <dt>Shared image</dt>
+            <dt>{copy.detail.zdic.sharedImage}</dt>
             <dd>
-              漢典 indexes the same image for{" "}
+              {copy.detail.zdic.sharedIntro}
               {shared.map((cp, index) => {
                 const other = sealIndex.identityByCp.get(cp);
                 const hex = codePointHex(cp);
@@ -122,8 +115,8 @@ function ZdicProvenanceBox({
                   <span key={cp}>
                     {other ? `${other.modern} ` : ""}
                     <span className="zdic-mono">U+{hex}</span>{" "}
-                    <span className="muted">({TIER_INFO[otherTier].label})</span>
-                    {index < shared.length - 1 ? "; " : ""}
+                    <span className="muted">{copy.detail.zdic.sharedTier(tierInfo[otherTier].label)}</span>
+                    {index < shared.length - 1 ? copy.detail.zdic.sharedSep : ""}
                   </span>
                 );
               })}
@@ -131,28 +124,27 @@ function ZdicProvenanceBox({
           </div>
         )}
         <div>
-          <dt>SVG sha256</dt>
+          <dt>{copy.detail.zdic.svgSha}</dt>
           <dd className="zdic-hash">{zdic.sha256}</dd>
         </div>
         <div>
-          <dt>Original sha256</dt>
+          <dt>{copy.detail.zdic.originalSha}</dt>
           <dd className="zdic-hash">{zdic.sourceSha256}</dd>
         </div>
       </dl>
       <div className="zdic-links">
         <a className="text-link" href={zdic.pageUrl} target="_blank" rel="noreferrer">
-          漢典 page ↗
+          {copy.detail.zdic.pageLink}
         </a>
         <a className="text-link" href={zdic.sourceUrl} target="_blank" rel="noreferrer">
-          漢典 image ↗
+          {copy.detail.zdic.imageLink}
         </a>
         <a className="text-link" href={mirrorUrl} target="_blank" rel="noreferrer">
-          Mirror SVG @ {sealData.meta.pinned.hanzi_glyphs_svg.slice(0, 7)} ↗
+          {copy.detail.zdic.mirrorLink(sealData.meta.pinned.hanzi_glyphs_svg.slice(0, 7))}
         </a>
       </div>
       <p className="provenance-line zdic-footnote">
-        “Original” is the 漢典 image before the mirror removed near-white watermark elements; the SVG
-        hash is the cleaned file converted into the bundled <code>Seal Atlas Zdic</code> font.
+        <RichText text={copy.detail.zdic.footnote} />
       </p>
     </>
   );
@@ -164,7 +156,11 @@ function IdentityCard({
   tag,
   tagTone = "primary",
   extraNote,
+  lang,
 }: IdentityCardProps) {
+  const copy = getCopy(lang);
+  const tierInfo = getTierInfo(lang);
+  const sourceInfo = getSourceInfo(lang);
   const glyph = identity.glyph;
   const tier = glyph.tier;
   const ccz = glyph.ccz;
@@ -176,7 +172,7 @@ function IdentityCard({
     <article className={`identity-card identity-card--${tagTone} identity-card--tier-${tier}`}>
       <div className="identity-card__top">
         <div className="identity-card__glyph">
-          <SealGlyph identity={identity} size="xl" showProvisional={showProvisional} />
+          <SealGlyph identity={identity} size="xl" showProvisional={showProvisional} lang={lang} />
         </div>
         <div className="identity-card__summary">
           {tag && <div className={`identity-tag identity-tag--${tagTone}`}>{tag}</div>}
@@ -185,70 +181,71 @@ function IdentityCard({
             <span className="identity-code__char">{identity.char}</span>
           </div>
           <div className="identity-modern">
-            Modern referent <strong>{identity.modern}</strong>
+            {copy.detail.identity.modernReferent} <strong>{identity.modern}</strong>
           </div>
           <div className="identity-radical">
-            {radical ? `Radical ${radical.number} · ${radical.code}` : "Radical not recorded"}
+            {radical
+              ? copy.detail.identity.radical(radical.number, radical.code)
+              : copy.detail.identity.radicalMissing}
           </div>
           <div className={`tier-chip tier-chip--${tier}`}>
             <span className="tier-chip__dot" aria-hidden="true" />
-            {TIER_INFO[tier].label}
+            {tierInfo[tier].label}
           </div>
         </div>
       </div>
 
-      <p className="tier-description">{TIER_INFO[tier].description}</p>
+      <p className="tier-description">{tierInfo[tier].description}</p>
       {extraNote && <p className="identity-extra">{extraNote}</p>}
 
       <div className="identity-subhead">
-        Glyph witness <span className="muted">bundled webfont data</span>
+        {copy.detail.identity.glyphWitness}{" "}
+        <span className="muted">{copy.detail.identity.bundledData}</span>
       </div>
       <div className="provenance-box">
-        {tier === "none" && (
-          <p className="provenance-empty">
-            No glyph asset at the pinned sources (LXGW, Kaiyuan, or 漢典). The historical identity
-            is still attested; only its drawing is missing.
-          </p>
-        )}
+        {tier === "none" && <p className="provenance-empty">{copy.detail.identity.noAsset}</p>}
         {tier === "lxgw" && (
           <p className="provenance-line">
-            <strong>LXGW Seal</strong> (early release) covers this code point and supplies the
-            preferred reviewed glyph.
+            <RichText text={copy.detail.identity.lxgw} />
           </p>
         )}
-        {tier === "zdic" && zdic && <ZdicProvenanceBox identity={identity} zdic={zdic} />}
+        {tier === "zdic" && zdic && <ZdicProvenanceBox identity={identity} zdic={zdic} lang={lang} />}
         {ccz && (
           <>
             <dl className="provenance-list">
               <div>
-                <dt>CCZ trace</dt>
+                <dt>{copy.detail.ccz.trace}</dt>
                 <dd>
-                  <span className={`ccz-status ccz-status--${ccz.status}`}>{ccz.status}</span>{" "}
-                  <span className="muted">{cczStatusNote(ccz.status)}</span>
+                  <span className={`ccz-status ccz-status--${ccz.status}`}>
+                    {cczStatusLabel(ccz.status, lang)}
+                  </span>{" "}
+                  <span className="muted">{cczStatusNote(ccz.status, lang)}</span>
                 </dd>
               </div>
               <div>
-                <dt>Record</dt>
+                <dt>{copy.detail.ccz.record}</dt>
                 <dd>
-                  {ccz.seq} · {ccz.kind}
+                  {ccz.seq} · {cczKindLabel(ccz.kind, lang)}
                 </dd>
               </div>
               <div>
-                <dt>Locator</dt>
+                <dt>{copy.detail.ccz.locator}</dt>
                 <dd>
-                  {ccz.juan} · p. {ccz.page}, {ccz.side}
+                  {copy.detail.ccz.locatorValue(
+                    cczJuanLabel(ccz.juan, lang),
+                    ccz.page,
+                    cczSideLabel(ccz.side, lang),
+                  )}
                 </dd>
               </div>
               <div>
-                <dt>Metrics</dt>
-                <dd>
-                  alignment {formatScore(ccz.score)} · similarity {formatScore(ccz.sim)}
-                </dd>
+                <dt>{copy.detail.ccz.metrics}</dt>
+                <dd>{copy.detail.ccz.metricsValue(formatScore(ccz.score), formatScore(ccz.sim))}</dd>
               </div>
             </dl>
             {cczUrl && (
               <a className="text-link" href={cczUrl} target="_blank" rel="noreferrer">
-                CCZ scan on Wikimedia Commons ↗
+                {copy.detail.ccz.commons}
               </a>
             )}
           </>
@@ -256,17 +253,18 @@ function IdentityCard({
       </div>
 
       <div className="identity-subhead">
-        Source witnesses <span className="muted">Unicode SealSources.txt</span>
+        {copy.detail.witnesses.title}{" "}
+        <span className="muted">{copy.detail.witnesses.source}</span>
       </div>
       <div className="witness-grid">
         {SOURCE_ORDER.map((key) => {
           const code = identity.sources[key];
-          const info = SOURCE_INFO[key];
+          const info = sourceInfo[key];
           return (
             <div
               key={key}
               className={`witness${code ? "" : " witness--absent"}`}
-              title={`${info.chinese} · ${info.edition}. ${info.note}`}
+              title={sourceTooltip(info, lang)}
             >
               <span className="witness__key">{info.short}</span>
               <span className="witness__code">{code ?? "—"}</span>
@@ -277,7 +275,7 @@ function IdentityCard({
 
       {identity.note && (
         <p className="identity-note">
-          <strong>Editorial note.</strong> {identity.note}
+          <RichText text={copy.detail.identity.editorialNote(localizeEditorialNote(identity.note, lang))} />
         </p>
       )}
     </article>
@@ -287,10 +285,13 @@ function IdentityCard({
 function CandidateRow({
   candidate,
   token,
+  lang,
 }: {
   candidate: CandidateResolution;
   token: ResolvedToken;
+  lang: Lang;
 }) {
+  const copy = getCopy(lang);
   const isPhrase = token.cells.length > 1;
   const hasVariantOnly = candidate.chars.some((ch) => ch.variantOnly);
   const attestedCount = candidate.chars.filter((ch) => ch.identityCps.length > 0).length;
@@ -302,8 +303,10 @@ function CandidateRow({
       }`}
     >
       <div className="candidate__head">
-        <span className={`candidate__rank${candidate.isDefault ? " candidate__rank--default" : ""}`}>
-          {candidate.isDefault ? "DEFAULT" : "ALT"}
+        <span
+          className={`candidate__rank${candidate.isDefault ? " candidate__rank--default" : ""}`}
+        >
+          {candidate.isDefault ? copy.detail.candidate.default : copy.detail.candidate.alt}
         </span>
         <span className="candidate__chain">
           <span className="candidate__trad">{candidate.trad}</span>
@@ -319,47 +322,54 @@ function CandidateRow({
         {candidate.chars
           .map((ch, index) => {
             const label = isPhrase ? `${token.cells[index]?.input ?? ""} ` : "";
-            if (ch.identityCps.length === 0) return `${label}no attested form`;
+            if (ch.identityCps.length === 0) {
+              return `${label}${copy.detail.candidate.noAttested}`;
+            }
             const codes = ch.identityCps.map(codePointLabel).join(" ");
             if (ch.variantApplied) {
-              return `${label}${ch.trad} ${charCodeLabel(ch.trad)} → ${ch.transcription} ${charCodeLabel(
-                ch.transcription,
-              )} → ${codes}`;
+              return `${label}${ch.trad} ${charCodeLabel(ch.trad)} → ${
+                ch.transcription
+              } ${charCodeLabel(ch.transcription)} → ${codes}`;
             }
             return `${label}${codes}`;
           })
           .join(" · ")}
       </div>
       <div className="candidate__tags">
-        {hasVariantOnly && <span className="mini-tag mini-tag--variant">variant transcription</span>}
-        {!candidate.matches && <span className="mini-tag mini-tag--missing">unattested</span>}
-        {partlyAttested && <span className="mini-tag mini-tag--partial">partly attested</span>}
+        {hasVariantOnly && (
+          <span className="mini-tag mini-tag--variant">{copy.detail.candidate.tags.variant}</span>
+        )}
+        {!candidate.matches && (
+          <span className="mini-tag mini-tag--missing">{copy.detail.candidate.tags.unattested}</span>
+        )}
+        {partlyAttested && (
+          <span className="mini-tag mini-tag--partial">{copy.detail.candidate.tags.partial}</span>
+        )}
         {candidate.matches && !hasVariantOnly && !partlyAttested && (
-          <span className="mini-tag mini-tag--ok">attested</span>
+          <span className="mini-tag mini-tag--ok">{copy.detail.candidate.tags.attested}</span>
         )}
       </div>
     </li>
   );
 }
 
-export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps) {
+export function DetailPanel({ result, cell, showProvisional, lang }: DetailPanelProps) {
+  const copy = getCopy(lang);
+  const statusInfo = getStatusInfo(lang);
   const token = cell ? findToken(result, cell.tokenId) : undefined;
 
   if (!cell || !token) {
     return (
-      <aside className="detail-panel" aria-label="Character detail">
+      <aside className="detail-panel" aria-label={copy.detail.panelAria}>
         <div className="detail-panel__title">
-          <span className="eyebrow">Inspector</span>
-          <h2>Character detail</h2>
+          <span className="eyebrow">{copy.detail.eyebrow}</span>
+          <h2>{copy.detail.title}</h2>
         </div>
         <div className="detail-empty">
           <div className="detail-empty__mark" aria-hidden="true">
             篆
           </div>
-          <p>
-            Enter Chinese text to resolve Seal characters, then select any glyph in the strip to
-            inspect its historical identity, witnesses, and alternatives.
-          </p>
+          <p>{copy.detail.empty}</p>
         </div>
       </aside>
     );
@@ -387,36 +397,42 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
 
   let sourceNote: string;
   if (token.phrase) {
-    sourceNote = `Longest phrase match in OpenCC STPhrases: “${truncateMiddle(token.phrase, 24)}”.`;
+    sourceNote = copy.detail.resolutionPath.phraseSource(truncateMiddle(token.phrase, 24));
   } else if (token.source === "stChars") {
-    sourceNote = "Matched character entry in OpenCC STCharacters.";
+    sourceNote = copy.detail.resolutionPath.charSource;
   } else {
-    sourceNote = "No OpenCC STPhrases/STCharacters entry; the input character is used directly.";
+    sourceNote = copy.detail.resolutionPath.identitySource;
   }
 
+  const reasons = formatTokenReasons(token, lang);
+
   return (
-    <aside className="detail-panel" aria-label="Character detail">
+    <aside className="detail-panel" aria-label={copy.detail.panelAria}>
       <div className="detail-panel__title">
-        <span className="eyebrow">Inspector</span>
-        <h2>Character detail</h2>
+        <span className="eyebrow">{copy.detail.eyebrow}</span>
+        <h2>{copy.detail.title}</h2>
       </div>
 
       <div className={`detail-hero detail-hero--${token.status}`}>
         <div className="detail-hero__glyph">
           {primary ? (
-            <SealGlyph identity={primary} size="hero" showProvisional={showProvisional} />
+            <SealGlyph
+              identity={primary}
+              size="hero"
+              showProvisional={showProvisional}
+              lang={lang}
+            />
           ) : (
             <span className="detail-hero__placeholder" aria-hidden="true">
-              {token.status === "missing" ? "缺" : "?"}
+              {token.status === "missing" ? copy.strip.missingPlaceholder : "?"}
             </span>
           )}
         </div>
         <div className="detail-hero__meta">
           <div className="detail-position">
-            Code point {absolutePosition} / {totalCodePoints}
-            {token.phrase ? " · phrase match" : ""}
+            {copy.detail.position(absolutePosition, totalCodePoints, Boolean(token.phrase))}
           </div>
-          <div className="detail-chars" aria-label="Input to transcription">
+          <div className="detail-chars" aria-label={copy.detail.charsAria}>
             {chainSteps.map((step, index) => (
               <span key={`${step}-${index}`} className="detail-chars__step">
                 {index > 0 && (
@@ -436,7 +452,7 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
           <div className="detail-hero__chips">
             <span className={`status-chip status-chip--${token.status}`}>
               <span className="status-chip__dot" aria-hidden="true" />
-              {STATUS_INFO[token.status].label}
+              {statusInfo[token.status].label}
             </span>
             {primary && <span className="code-chip">{primary.code}</span>}
           </div>
@@ -445,29 +461,21 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
 
       {cell.originalInput !== cell.input && (
         <p className="detail-footnote">
-          Compatibility ideograph <strong>{cell.originalInput}</strong> is normalized to{" "}
-          <strong>{cell.input}</strong> for lookup; the original character stays in the display.
+          <RichText text={copy.detail.compatNote(cell.originalInput, cell.input)} />
         </p>
       )}
       {token.phrase && (
         <p className="detail-footnote">
-          Phrase <strong>{token.phrase}</strong> was matched before single-character lookup, so its
-          readings are resolved together.
+          <RichText text={copy.detail.phraseNote(token.phrase)} />
         </p>
       )}
-      <p className="detail-status-description">{STATUS_INFO[token.status].description}</p>
+      <p className="detail-status-description">{statusInfo[token.status].description}</p>
 
-      {token.reasons.length > 0 && (
+      {reasons.length > 0 && (
         <div className={`reason-box reason-box--${token.status}`}>
-          <div className="reason-box__title">
-            {token.status === "context"
-              ? "Why this needs context"
-              : token.status === "variant"
-                ? "Why this is flagged"
-                : "Why this is missing"}
-          </div>
+          <div className="reason-box__title">{reasonTitleFor(token.status, lang)}</div>
           <ul>
-            {token.reasons.map((reason, index) => (
+            {reasons.map((reason, index) => (
               <li key={index}>{reason}</li>
             ))}
           </ul>
@@ -475,37 +483,34 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
       )}
 
       <section className="panel-section">
-        <h3 className="section-title">Resolution path</h3>
+        <h3 className="section-title">{copy.detail.resolutionPath.title}</h3>
         <p className="section-note">{sourceNote}</p>
         <ol className="candidate-list">
           {token.candidates.map((candidate, index) => (
-            <CandidateRow key={index} candidate={candidate} token={token} />
+            <CandidateRow key={index} candidate={candidate} token={token} lang={lang} />
           ))}
         </ol>
-        <p className="section-note section-note--small">
-          Deterministic chain: STPhrases → STCharacters → SealVariants → reverse SealCharacters
-          (with @reverse-prefer). The first candidate is the default; alternatives are never
-          merged silently.
-        </p>
+        <p className="section-note section-note--small">{copy.detail.resolutionPath.chainNote}</p>
       </section>
 
       <section className="panel-section">
         <h3 className="section-title">
-          {multiIdentity ? "Historical identities" : "Historical identity"}
+          {multiIdentity ? copy.detail.identity.plural : copy.detail.identity.singular}
           {cell.identities.length > 0 && (
             <span className="section-count">{cell.identities.length}</span>
           )}
         </h3>
-        <p className="section-note">
-          Witness codes: THX 藤花榭本 · CCZ 陳昌治本 · QJZ 祁寯藻本《繫傳》 · DYC 段玉裁《説文解字注》.
-        </p>
+        <p className="section-note">{copy.detail.identity.witnessCodes}</p>
 
         {cell.identities.length === 0 && (
           <div className="empty-note">
-            <strong>No attested identity for the default reading “{cell.trad}”.</strong>{" "}
-            {cell.alternatives.length > 0
-              ? "The default candidate is unattested; alternative readings below do resolve."
-              : "Neither the default reading nor any alternative resolves to a Seal identity. No form is invented."}
+            <RichText
+              text={
+                cell.alternatives.length > 0
+                  ? copy.detail.identity.emptyWithAlternatives(cell.trad)
+                  : copy.detail.identity.emptyNoAlternatives(cell.trad)
+              }
+            />
           </div>
         )}
 
@@ -514,21 +519,23 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
             key={identity.cp}
             identity={identity}
             showProvisional={showProvisional}
+            lang={lang}
             tag={
               multiIdentity
                 ? index === 0
-                  ? "Preferred for this transcription"
-                  : "Also read as this transcription"
-                : "Resolved identity"
+                  ? copy.detail.identity.tagPreferred
+                  : copy.detail.identity.tagSibling
+                : copy.detail.identity.tagResolved
             }
             tagTone={index === 0 ? "primary" : "sibling"}
             extraNote={
               index === 0 && cell.variantOnly
-                ? `Reached through a variant transcription: ${cell.trad} (${charCodeLabel(
+                ? copy.detail.identity.variantReached(
                     cell.trad,
-                  )}) → ${cell.transcription} (${charCodeLabel(
+                    charCodeLabel(cell.trad),
                     cell.transcription,
-                  )}). The historical identity’s modern referent is a variant form.`
+                    charCodeLabel(cell.transcription),
+                  )
                 : undefined
             }
           />
@@ -538,13 +545,10 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
       {cell.alternatives.length > 0 && (
         <section className="panel-section">
           <h3 className="section-title">
-            Alternative readings
+            {copy.detail.alternatives.title}
             <span className="section-count">{cell.alternatives.length}</span>
           </h3>
-          <p className="section-note">
-            Other OpenCC Traditional candidates for this position. They are listed for inspection
-            and are not used for the primary strip.
-          </p>
+          <p className="section-note">{copy.detail.alternatives.note}</p>
           {cell.alternatives.map((alt) => {
             const chain =
               alt.trad === alt.transcription
@@ -555,13 +559,14 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
                 key={`${alt.candidateIndex}:${alt.identity.cp}`}
                 identity={alt.identity}
                 showProvisional={showProvisional}
-                tag={`Alternative · ${chain}`}
+                lang={lang}
+                tag={copy.detail.alternatives.tag(chain)}
                 tagTone="alternative"
-                extraNote={`From ${
-                  alt.source === "stPhrases" ? "the phrase candidate" : "the character candidate"
-                } “${alt.trad}”${
-                  alt.trad !== alt.transcription ? ` (transcribed as “${alt.transcription}”)` : ""
-                }.`}
+                extraNote={copy.detail.alternatives.sourceNote(
+                  alt.source === "stPhrases" ? "phrase" : "char",
+                  alt.trad,
+                  alt.trad !== alt.transcription ? alt.transcription : undefined,
+                )}
               />
             );
           })}

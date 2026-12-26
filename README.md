@@ -12,6 +12,11 @@ told apart at a glance. Every mapping is a lookup in pinned Unicode and OpenCC t
 is no language model, no generated image, and no “seal-style” approximation of a modern
 character. If the data cannot attest a form, the app says so.
 
+The interface is bilingual: **Traditional Chinese is the default** (`小篆圖譜`), and an
+`中文 / 英文` toggle switches the whole interface to English (example texts stay Chinese).
+The choice is persisted in `localStorage` (`seal-script-atlas.lang`); invalid stored values
+fall back to Chinese.
+
 - **Live site:** <https://martinctc.github.io/seal-script-atlas/>
 - **Stack:** Vite 8 + React 19 + TypeScript 7, static build, no backend, no runtime network calls.
 - **Code licence:** MIT (`LICENSE`). Bundled data and fonts keep their upstream licences
@@ -27,7 +32,7 @@ the app. Node **22.12 or newer** (tested on Node 26) is required for Vite 8 and 
 ```bash
 npm install
 npm run dev        # local dev server (http://localhost:5173)
-npm test           # 25 Vitest checks over the engine and bundled data
+npm test           # 32 Vitest checks over the engine, bundled data and i18n (25 + 7)
 npm run build      # tsc -b && vite build → dist/
 npm run preview    # serve the production build (http://localhost:4173)
 ```
@@ -91,6 +96,10 @@ upstream `OFL.txt` (see `THIRD_PARTY_NOTICES.md` §4 and `docs/audit-hanzi-glyph
 - Flags missing and uncertain results, distinguishes reviewed, provisional and unverified
   glyphs, and lets the user hide provisional and unverified glyphs together.
 - Copies either the Seal text or the transcription/reading text.
+- Provides a fully bilingual interface — Traditional Chinese by default, English on demand —
+  with a persistent header toggle; example texts remain Chinese in both languages, and all
+  data provenance (CCZ records, 漢典 gap fills, witness notes) is presented in the chosen
+  language while the underlying JSON stays untouched.
 
 **Does not (by design, in this slice)**
 
@@ -256,6 +265,13 @@ identity and provenance, so hiding a drawing never hides the mapping.
 
 ## Using the interface
 
+- **Language toggle** — the header shows `中文` / `英文` in Chinese mode and `Chinese` /
+  `English` in English mode. Chinese (`zh-Hant`, `小篆圖譜`) is the default; switching to
+  English updates the document title, description, `<html lang>`, visible UI, ARIA labels and
+  tooltips, placeholders (`缺` ↔ `∅`), and the inspector's provenance explanations without
+  resetting the current input. The choice is saved in `localStorage` under
+  `seal-script-atlas.lang`; an invalid or empty stored value falls back to Chinese. Code
+  points, font family names, licence files and Chinese example/reading text do not change.
 - **Input text** — free text area; Traditional Chinese is recommended and all three examples
   are Traditional:
   - `千字文 · 開篇` — 32 glyph cells: 23 direct, 9 variant, 0 context, 0 missing;
@@ -369,25 +385,33 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
   and all dictionary tables from the pinned upstream files, recomputes the glyph tiers, and
   cross-checks the 漢典 manifest, `index.csv`, `provenance/seal.jsonl`, the 151 cached SVGs
   (hash, source fields, shared-image map) and that no `zdic` fill has a Kaiyuan SVG.
-- **`npm test`** — 25 tests: dataset invariants; `天地玄黄`; phrase matching; `后`/`皇后`/
-  `后面`; `发`/`头发`; Traditional `後`/`髮`/`乾` direct versus shared `了`; `萬`/`面`/`小`;
-  `万`; `干`; `干杯`; `了`; `玻璃`; punctuation, whitespace, newlines; `U+F900`;
-  `@reverse-prefer`; `U+3D06D` vs `王`; glyph tier mapping including the `zdic` tier; 漢典
-  provenance, form labels and shared-image notes; gap-fill only / never-override checks;
-  determinism and non-Han pass-through; default inspector cell; preset counts and tiers.
-- **Production build** — `dist/index.html` 0.85 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈906 KB,
-  including the lookup tables so the app works offline), fonts 43,728 B + 1,073,088 B +
-  9,290,680 B + 101,020 B (漢典, loaded only when a `zdic` glyph is shown), five licence texts,
-  `favicon.svg`.
-- **Browser checks** — the built site was exercised with Playwright (Edge, headless):
-  93 assertions covering the Traditional default and example content, the Traditional-input
-  hint, candidate-code disambiguation, provisional & unverified toggle (P and Z placeholders
-  and badges), 漢典 provenance in the inspector for 皇 `U+3D06C` on the `歧義與缺字` preset,
-  inspector output for `了`, Simplified `干` / `干杯`, `玻璃`, `玉`/`王`, `萬`, `U+F900`,
-  copy-to-clipboard behaviour, five licence links, a 390 px mobile viewport with no
-  horizontal overflow, and hosting the build under a `/atlas/` sub-path with all fonts and
-  licence links still resolving. There were no console errors, page errors, failed requests
-  or HTTP ≥400 responses.
+- **`npm test`** — 32 tests: 25 engine/data tests (dataset invariants; `天地玄黄`; phrase
+  matching; `后`/`皇后`/`后面`; `发`/`头发`; Traditional `後`/`髮`/`乾` direct versus shared
+  `了`; `萬`/`面`/`小`; `万`; `干`; `干杯`; `了`; `玻璃`; punctuation, whitespace, newlines;
+  `U+F900`; `@reverse-prefer`; `U+3D06D` vs `王`; glyph tier mapping including the `zdic`
+  tier; 漢典 provenance, form labels and shared-image notes; gap-fill only / never-override
+  checks; determinism and non-Han pass-through; default inspector cell; preset counts and
+  tiers) plus 7 i18n tests covering the default language and storage fallback, tier/status
+  labels, localized reason rendering, data-origin localization, document metadata and
+  localized presets/UI copy.
+- **Production build** — `dist/index.html` 0.81 KB (gzip 0.56 KB), CSS 32.71 KB (gzip
+  7.16 KB), JS 4,684.65 KB (gzip 913.66 KB, including the lookup tables so the app works
+  offline), fonts 43,728 B + 1,073,088 B + 9,290,680 B + 101,020 B (漢典, loaded only when a
+  `zdic` glyph is shown), five licence texts, `favicon.svg`.
+- **Browser checks** — the built site was exercised with a bilingual Playwright (Edge,
+  headless) suite: **352 assertions** with no console errors, page errors, failed requests
+  or HTTP ≥400 responses. It covers, in both Chinese (default) and English:
+  the full header/toggle/input/presets/strip/legend/about/inspector chrome and ARIA labels;
+  a no-UI-language-leak check in each direction (English UI strings in Chinese mode, Chinese
+  UI labels and raw `漢典`/`汉典` in English mode); document title, meta description and
+  `<html lang>`; provisional & unverified toggle (P/Z placeholders and badges); the 漢典 tier
+  and its localized provenance for 皇 `U+3D06C` on the `歧義與缺字` preset; inspector output
+  for `了`, Simplified `干` / `干杯`, `玻璃` (`缺` vs `∅` placeholders), `玉`/`王`, `萬`,
+  `U+F900`, no-asset `玊`, copy-to-clipboard behaviour, five licence links and their
+  contents, a 390 px mobile viewport with no horizontal overflow, `/atlas/` sub-path hosting
+  with all fonts and licence links resolving, persistence across reloads in both directions,
+  live re-localization preserving input, invalid/blank stored-language fallback to Chinese,
+  and a live language switch under the sub-path deployment.
 
 ## Project structure
 
@@ -407,13 +431,16 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
 │  ├─ data/seal-data.json        # identities, candidate tables, prefer, compat, meta
 │  ├─ data/glyphs.json           # tiers, CCZ provenance, zdic provenance, Commons title index
 │  ├─ lib/engine.ts              # deterministic resolution, statuses, alternatives
+│  ├─ lib/i18n.ts                # zh/en metadata, labels, reasons, provenance copy, storage
 │  ├─ lib/types.ts               # data + view-model contracts
 │  ├─ lib/data.ts, labels.ts, presets.ts
+│  ├─ components/RichText.tsx    # safe <strong>/<code> renderer for internal i18n strings
 │  ├─ components/SealGlyph.tsx   # tier → webfont/placeholder
 │  ├─ components/GlyphStrip.tsx  # output tiles, badges, reading line
 │  ├─ components/DetailPanel.tsx # inspector: chain, identities, provenance, alternatives
 │  ├─ App.tsx, styles.css, main.tsx
-├─ tests/engine.test.ts          # Vitest suite
+├─ tests/engine.test.ts          # Vitest engine/data suite (25 tests)
+├─ tests/i18n.test.ts            # Vitest i18n suite (7 tests)
 ├─ public/fonts/*.woff2          # four derived web fonts (copied to dist/fonts)
 ├─ public/licenses/*.txt         # five third-party licence texts (copied to dist/licenses)
 ├─ docs/audit-hanzi-glyphs.md    # 漢典 layer audit + Kaiyuan licence finding (decisions applied)
@@ -463,9 +490,14 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
   repository root is not); 漢典 cannot dedicate third-party rights. LXGW's reserved-name
   permission and both mirrors' terms must be rechecked whenever the pins change. The derived
   WOFF2 files are for web delivery only.
-- **Bundle size.** Lookup tables ship inside the single JS chunk (≈906 KB gzip) to keep the
+- **Bundle size.** Lookup tables ship inside the single JS chunk (≈914 KB gzip) to keep the
   app fully offline and statically deployable; fonts add ≈10.5 MB. Code-splitting or
   lazy-loading the provisional font would be a straightforward future optimisation.
+- **Bilingual copy maintenance.** All UI strings live in `src/lib/i18n.ts` and both
+  languages are covered by unit and browser tests, but any new UI string must be added to
+  both `zh` and `en` maps (TypeScript enforces the shape). English source-data labels keep
+  a few Chinese glyphs where they quote the data itself (e.g. the `Shuowen · 王 radical`
+  book label, example texts and readings).
 - **Browser coverage and new code points.** Unicode 18.0 Seal characters are not in system
   fonts; the app relies on the bundled webfonts. If a font fails to load, the placeholder
   logic still distinguishes “missing identity” from “missing asset”, but the site does not

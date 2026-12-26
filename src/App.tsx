@@ -99,8 +99,9 @@ export default function App() {
               小篆 <span>Atlas</span>
             </h1>
             <p className="tagline">
-              Turn Simplified or Traditional Chinese into historically attested Small Seal
-              characters — and see exactly which witness backs every form.
+              Turn Traditional Chinese into historically attested Small Seal characters, with the
+              witness behind every form. Simplified input is converted with OpenCC’s phrase-aware
+              candidates first.
             </p>
           </div>
         </div>
@@ -127,8 +128,9 @@ export default function App() {
               <div>
                 <h2 className="card__title">Input text</h2>
                 <p className="card__hint">
-                  Simplified or Traditional Chinese. Lookup runs live in your browser — no upload,
-                  no language model, no invented forms.
+                  Traditional Chinese recommended. Simplified input is first converted with
+                  OpenCC’s phrase-aware dictionaries, keeping every candidate. Lookup runs live in
+                  your browser — no upload, no language model, no invented forms.
                 </p>
               </div>
               {input.length > 0 && (

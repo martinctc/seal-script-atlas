@@ -158,6 +158,29 @@ describe("deterministic mapping", () => {
     expect(lone.tokens[0].cells[0].alternatives.map((alt) => alt.identity.cp)).toEqual([0x3e9cb]);
   });
 
+  it("resolves Traditional 後, 髮 and 乾 directly, while shared 了 still needs context", () => {
+    const traditional = resolveText(sealIndex, "皇后在後宮梳頭髮；乾");
+    expect(textTokens(traditional).map((token) => token.input)).toEqual([
+      "皇后", "在", "後", "宮", "梳", "頭", "髮", "乾",
+    ]);
+    expect(textTokens(traditional).every((token) => token.status === "direct")).toBe(true);
+    expect(primaryCps(traditional)).toEqual([
+      0x3d06c, 0x3e9fc, 0x3f890, 0x3d590, 0x3e500, 0x3e0cb, 0x3e93c, 0x3e9cb, 0x3fb91,
+    ]);
+    expect(traditional.summary.cellsByStatus).toMatchObject({
+      direct: 9,
+      variant: 0,
+      context: 0,
+      missing: 0,
+    });
+
+    // Traditional input still passes through the same OpenCC tables: 了 has two ST candidates.
+    const shared = resolveText(sealIndex, "了");
+    expect(shared.tokens[0].source).toBe("stChars");
+    expect(shared.tokens[0].status).toBe("context");
+    expect(shared.tokens[0].candidates.map((candidate) => candidate.trad)).toEqual(["了", "瞭"]);
+  });
+
   it("flags variant-only transcriptions such as 萬 → 𥝅, and 面 → 𡇢 with its 麪 alternative", () => {
     const wan = resolveText(sealIndex, "萬");
     expect(wan.tokens[0].source).toBe("identity");
@@ -426,14 +449,14 @@ describe("deterministic mapping", () => {
       expect(result.summary.glyphs).toBeGreaterThan(0);
     }
 
-    expect(qianzi.summary.cellsByStatus).toMatchObject({ direct: 22, variant: 9, context: 1, missing: 0 });
+    expect(qianzi.summary.cellsByStatus).toMatchObject({ direct: 23, variant: 9, context: 0, missing: 0 });
     expect(qianzi.summary.tiers).toEqual({ lxgw: 12, reviewed: 5, provisional: 15, zdic: 0, none: 0 });
     // The first cell needing attention is 荒 (variant via 𮎰) in 宇宙洪荒.
     const defaultKey = defaultCellKey(qianzi);
     expect(defaultKey).toBe("t8:0");
     expect(findCell(qianzi, defaultKey ?? "")?.originalInput).toBe("荒");
 
-    expect(ambiguity.summary.cellsByStatus).toMatchObject({ direct: 9, variant: 0, context: 3, missing: 2 });
+    expect(ambiguity.summary.cellsByStatus).toMatchObject({ direct: 10, variant: 0, context: 1, missing: 3 });
     // 皇 (U+3D06C), the first glyph of 皇后, is the only preset cell on the 漢典 tier.
     expect(ambiguity.summary.tiers).toEqual({ lxgw: 0, reviewed: 1, provisional: 9, zdic: 1, none: 0 });
 

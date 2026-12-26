@@ -2,15 +2,16 @@
 
 Status: written before implementation, 2026-12-24. This plan is intentionally short; the
 implementation and its README carry the detail. Paths, counts and status names below were
-reconciled with the delivered build on 2026-12-24 and again on 2026-12-25, after the 漢典
-gap-fill tier and the Kaiyuan licence remediation were added; the “as built” summary is in §8.
+reconciled with the delivered build on 2026-12-24, again on 2026-12-25 after the 漢典 gap-fill
+tier and the Kaiyuan licence remediation were added, and on 2026-12-26 after the bundled
+examples moved to Traditional input; the “as built” summary is in §8.
 
 ## 1. Scope and non-goals
 
-**Goal.** A static, open-source web application that turns modern Simplified or Traditional
-Chinese text into Small Seal (小篆) characters for calligraphy reference. Every conversion is a
-lookup against published data. No generative model, no guessed glyph, and no “seal-style”
-approximation of a modern character.
+**Goal.** A static, open-source web application that turns modern Traditional (recommended)
+or Simplified Chinese text into Small Seal (小篆) characters for calligraphy reference. Every
+conversion is a lookup against published data. No generative model, no guessed glyph, and no
+“seal-style” approximation of a modern character.
 
 **Non-goals for this first slice.** Automatic phrase/semantic disambiguation beyond
 lexicalised dictionaries, full Shuowen definitions, per-edition glyph images, PDF/PNG
@@ -127,8 +128,10 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   hosting), no backend. Pure lookup engine in `src/lib/engine.ts`, generated data in
   `src/data/`, four WOFF2 fonts in `public/fonts/` (the 漢典 subset is loaded only when a
   `zdic` glyph is shown).
-- **Screen:** input textarea with three examples (`千字文 · 開篇`, `歧义與缺字`, `說文解字 · 序`);
-  output strip of seal tiles with reading labels, status/tier summary chips, a reading line
+- **Screen:** input textarea with three Traditional Chinese examples (`千字文 · 開篇`,
+  `歧義與缺字`, `說文解字 · 序`) and input copy recommending Traditional while explaining
+  that Simplified input is converted through OpenCC's phrase-aware candidates first; output
+  strip of seal tiles with reading labels, status/tier summary chips, a reading line
   (newlines preserved), and a sticky inspector for the selected cell with resolution path,
   historical identities, witness grid, glyph provenance (LXGW, CCZ or 漢典) and alternative
   readings.
@@ -149,12 +152,16 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
 - **Post-Shuowen characters are absent.** Common modern characters such as `玻`, `璃`, `於`
   and `俯` have no entry in 說文 or the Seal block; the app says so rather than synthesising
   a form.
-- **Simplified character ambiguity / no semantic parser.** Single characters (`后`, `云`,
-  `里`, `发`, `干`, `只`, `系`, `了` …) merge several historical characters. Phrase entries
-  resolve common cases, but the OpenCC phrase list is lexical, not semantic: `干杯` hits the
-  phrase candidate `乾杯` yet stays `context` because `杯` is unattested; `干` defaults to
-  unattested `幹`. Phrase status is token-level, so a variant inside a phrase styles all of
-  its cells (`秋收冬藏`, variant via `秋` → `秌`). Contextual disambiguation is future work.
+- **Merged-character ambiguity / no semantic parser.** Simplified input is supported and goes
+  through OpenCC's phrase-aware `STPhrases`/`STCharacters` candidates first, but single
+  characters (`后`, `云`, `里`, `发`, `干`, `只`, `系`, `了` …) merge several historical
+  characters. Traditional input (now used by the bundled examples) resolves most of those up
+  front, but shared characters such as `了`, `象` and `杯` still go through the same tables
+  and stay `context` or `missing`. Phrase entries resolve common cases, but the OpenCC phrase
+  list is lexical, not semantic: `干杯` hits the phrase candidate `乾杯` yet stays `context`
+  because `杯` is unattested; `干` defaults to unattested `幹`. Phrase status is token-level,
+  so a variant inside a phrase styles all of its cells (`秋收冬藏`, variant via `秋` → `秌`).
+  Contextual disambiguation is future work.
 - **Data gaps are reported, not patched.** `杯` and `瞭` have no identities; the dictionaries
   are used as published.
 - **`kSEAL_MCJK` is provisional.** It is one chosen modern referent, not an exhaustive
@@ -186,10 +193,10 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   filed.
 - **Browser coverage and payload.** Unicode 18.0 Seal characters are not in system fonts;
   the app relies on bundled webfonts. Lookup tables are bundled into the single JS chunk
-  (≈905 KB gzip) for offline use and the provisional font is 9.29 MB; splitting these is a
+  (≈906 KB gzip) for offline use and the provisional font is 9.29 MB; splitting these is a
   future optimisation. A failed webfont download is not yet detected explicitly.
 
-## 8. As built (reconciled 2026-12-24; updated 2026-12-25)
+## 8. As built (reconciled 2026-12-24; updated 2026-12-25 and 2026-12-26)
 
 - **Scripts:** `scripts/fetch_sources.mjs` (pinned downloads via `fetch` + `tar`, `--force`,
   `--only=` incl. `zdic`, `SEAL_RESEARCH_DIR`), `scripts/build_assets.py` (data + fonts +
@@ -207,19 +214,23 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   `Zdic-CC0.txt`, 2,818 B).
 - **Engine and UI:** `engine.ts` (`createSealIndex`, `resolveText`, `resolveIdentity`,
   `defaultCellKey`, `findCell`, code-point labels; five-tier counts), `SealGlyph`,
-  `GlyphStrip`, `DetailPanel` (incl. `ZdicProvenanceBox`), `App`; warm paper/cinnabar styling
-  with slate 漢典 styling; four bundled `@font-face` aliases.
-- **Checks run (2026-12-25):** `npm run data:verify` — 132/132 with the pinned cache and
-  92/92 without. `npm test` — 24/24 Vitest tests. `npm run build` — `dist/index.html`
-  0.80 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈905 KB). Playwright (Edge headless) —
-  89 assertions across desktop (1440 px), mobile (390 px) and `/atlas/` sub-path
+  `GlyphStrip`, `DetailPanel` (incl. `ZdicProvenanceBox`), `App`, `presets.ts` (three
+  Traditional Chinese examples; UI copy recommends Traditional while Simplified continues
+  through OpenCC's phrase-aware candidates); warm paper/cinnabar styling with slate 漢典
+  styling; four bundled `@font-face` aliases.
+- **Checks run (2026-12-26):** `npm run data:verify` — 132/132 with the pinned cache and
+  92/92 without. `npm test` — 25/25 Vitest tests. `npm run build` — `dist/index.html`
+  0.85 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈906 KB). Playwright (Edge headless) —
+  93 assertions across desktop (1440 px), mobile (390 px) and `/atlas/` sub-path
   hosting, no console/page errors or failed requests.
 - **Resolved during implementation:** compatibility normalisation is an explicit `compat`
   layer; the reverse index is built from `identities[].modern`; phrase candidates inherit
   token-level status; candidate code lines include code points to separate visually
   identical variant transcriptions; `kSEAL_MCJK` is not used as the modern referent. On
   2026-12-25 the approved 漢典 gap-fill tier and Kaiyuan OFL remediation were added (see
-  `docs/audit-hanzi-glyphs.md` §10).
+  `docs/audit-hanzi-glyphs.md` §10). On 2026-12-26 the bundled examples moved to Traditional
+  input and the UI began recommending Traditional; Simplified input still goes through the
+  same OpenCC candidate chain.
 
 ## 9. Primary references
 

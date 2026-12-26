@@ -391,7 +391,7 @@ export function DetailPanel({ result, cell, showProvisional }: DetailPanelProps)
   } else if (token.source === "stChars") {
     sourceNote = "Matched character entry in OpenCC STCharacters.";
   } else {
-    sourceNote = "No Simplified→Traditional dictionary entry; the input character is used directly.";
+    sourceNote = "No OpenCC STPhrases/STCharacters entry; the input character is used directly.";
   }
 
   return (

@@ -2,6 +2,8 @@
 
 A deterministic, source-linked web atlas that turns Simplified or Traditional Chinese text
 into historically attested **Small Seal (小篆)** characters for calligraphy reference.
+Traditional Chinese input is recommended: Simplified input already goes through OpenCC's
+phrase-aware conversion first, but Traditional avoids many merged characters up front.
 
 Every glyph on screen is either a bundled licensed webfont drawing or an explicit
 placeholder. Reviewed Kaiyuan traces and LXGW drawings sit above **provisional** Kaiyuan
@@ -25,7 +27,7 @@ the app. Node **22.12 or newer** (tested on Node 26) is required for Vite 8 and 
 ```bash
 npm install
 npm run dev        # local dev server (http://localhost:5173)
-npm test           # 24 Vitest checks over the engine and bundled data
+npm test           # 25 Vitest checks over the engine and bundled data
 npm run build      # tsc -b && vite build → dist/
 npm run preview    # serve the production build (http://localhost:4173)
 ```
@@ -77,7 +79,8 @@ upstream `OFL.txt` (see `THIRD_PARTY_NOTICES.md` §4 and `docs/audit-hanzi-glyph
 
 **Does**
 
-- Accepts Simplified or Traditional Chinese, mixed with punctuation, Latin text, numbers,
+- Accepts Traditional Chinese (recommended) and Simplified Chinese (converted through
+  OpenCC's phrase-aware candidates first), mixed with punctuation, Latin text, numbers,
   whitespace and newlines.
 - Resolves each input span through a fixed lookup chain and shows the primary Seal glyph,
   the reading used, and status/tier summary counts.
@@ -156,6 +159,15 @@ is fetched at runtime.
    or keeps the typed character where the default did not resolve; the reading text uses the
    default transcription.
 
+**Why Traditional input is recommended.** OpenCC's `STPhrases`/`STCharacters` tables already
+do phrase-aware Simplified→Traditional conversion before Seal lookup, and the engine keeps
+every candidate instead of forcing a single reading. A Simplified character with several
+Traditional equivalents (`后` → 後/后, `发` → 發/髮, `干` → 幹/乾/干/榦) therefore stays
+visible and is flagged `context` unless a lexicalised phrase resolves it. Typing Traditional
+picks that distinction up front. Traditional input still passes through the same tables, so
+characters shared by both scripts (e.g. `了`, `象`, `杯`) can still be `context` or `missing`;
+the app is not a semantic parser.
+
 ### Status rules
 
 | Status | Rule | Example |
@@ -173,6 +185,7 @@ is fetched at runtime.
 | `天地玄黄` | Reading `天地玄黃`; primary `U+3D003`, `U+3F85A`, `U+3DB5D`, `U+3F936`; all `direct`. |
 | `皇后` / `后面` / `后` | `皇后` direct (后 = `U+3E9FC`, not 後); `后面` variant (`U+3D590`, `U+3E9A7`); lone `后` context, default `後` `U+3D590`, alternative `后` `U+3E9FC`. |
 | `头发` / `发` | `头发` direct (頭 `U+3E93C`, 髮 `U+3E9CB`); lone `发` context, default 發 `U+3F5FA`, alternative 髮 `U+3E9CB`. |
+| `後` / `髮` / `乾` | Traditional characters resolve directly (`U+3D590`, `U+3E9CB`, `U+3FB91`); Simplified `后` / `发` / `干` above remain context-needed. |
 | `干` | Context: default reading `幹` has no identity; alternatives 乾 `U+3FB91`, 干 `U+3D664`, 榦 → `𣘒` → `U+3E08A`. Seal text keeps `干`; reading text is `幹`; hero shows `?`. |
 | `干杯` | Phrase `干杯` → candidate `乾杯`, `context` because only 干 resolves (`U+3FB91`); the 杯 cell has no identity and no alternative. The candidate is marked “partly attested”. |
 | `玻璃` | Two `missing` tokens; strip shows `缺` placeholders; no form is substituted. |
@@ -243,13 +256,15 @@ identity and provenance, so hiding a drawing never hides the mapping.
 
 ## Using the interface
 
-- **Input text** — free text area with three examples:
-  - `千字文 · 開篇` — Simplified input, 32 glyph cells: 22 direct, 9 variant, 1 context;
+- **Input text** — free text area; Traditional Chinese is recommended and all three examples
+  are Traditional:
+  - `千字文 · 開篇` — 32 glyph cells: 23 direct, 9 variant, 0 context, 0 missing;
     tiers 12 LXGW, 5 approved, 15 provisional, 0 zdic, 0 none.
-  - `歧义與缺字` — `皇后在后宫梳头发；干杯！玻璃碎了。` — 9 direct, 3 context, 2 missing;
-    tiers 1 reviewed, 9 provisional, 1 zdic (皇 `U+3D06C` in 皇后), 0 none. Use this preset to
-    see the 漢典 tier and its inspector box.
-  - `說文解字 · 序` — Traditional input, 17 direct, 1 variant, 1 context, 3 missing
+  - `歧義與缺字` — `皇后在後宮梳頭髮；乾杯！玻璃碎了。` — 10 direct, 1 context, 3 missing
+    (了 needs context; 杯, 玻 and 璃 are unattested); tiers 1 reviewed, 9 provisional,
+    1 zdic (皇 `U+3D06C` in 皇后), 0 none. Use this preset to see the 漢典 tier and its
+    inspector box.
+  - `說文解字 · 序` — 17 direct, 1 variant, 1 context, 3 missing
     (including `於`/`俯` alongside `之 → 𡳿`); tiers 7 LXGW, 1 reviewed, 11 provisional, 0 zdic.
 - **Seal strip** — click any tile to inspect it. Each tile shows the glyph or placeholder
   (`缺` for missing, `?` for an unattested default with/inside a partial reading), the reading
@@ -354,24 +369,25 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
   and all dictionary tables from the pinned upstream files, recomputes the glyph tiers, and
   cross-checks the 漢典 manifest, `index.csv`, `provenance/seal.jsonl`, the 151 cached SVGs
   (hash, source fields, shared-image map) and that no `zdic` fill has a Kaiyuan SVG.
-- **`npm test`** — 24 tests: dataset invariants; `天地玄黄`; phrase matching; `后`/`皇后`/
-  `后面`; `发`/`头发`; `萬`/`面`/`小`; `万`; `干`; `干杯`; `了`; `玻璃`; punctuation,
-  whitespace, newlines; `U+F900`; `@reverse-prefer`; `U+3D06D` vs `王`; glyph tier mapping
-  including the `zdic` tier; 漢典 provenance, form labels and shared-image notes; gap-fill
-  only / never-override checks; determinism and non-Han pass-through; default inspector cell;
-  preset counts and tiers.
-- **Production build** — `dist/index.html` 0.80 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈905 KB,
+- **`npm test`** — 25 tests: dataset invariants; `天地玄黄`; phrase matching; `后`/`皇后`/
+  `后面`; `发`/`头发`; Traditional `後`/`髮`/`乾` direct versus shared `了`; `萬`/`面`/`小`;
+  `万`; `干`; `干杯`; `了`; `玻璃`; punctuation, whitespace, newlines; `U+F900`;
+  `@reverse-prefer`; `U+3D06D` vs `王`; glyph tier mapping including the `zdic` tier; 漢典
+  provenance, form labels and shared-image notes; gap-fill only / never-override checks;
+  determinism and non-Han pass-through; default inspector cell; preset counts and tiers.
+- **Production build** — `dist/index.html` 0.85 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈906 KB,
   including the lookup tables so the app works offline), fonts 43,728 B + 1,073,088 B +
   9,290,680 B + 101,020 B (漢典, loaded only when a `zdic` glyph is shown), five licence texts,
   `favicon.svg`.
 - **Browser checks** — the built site was exercised with Playwright (Edge, headless):
-  89 assertions covering default and example content, candidate-code disambiguation,
-  provisional & unverified toggle (P and Z placeholders and badges), 漢典 provenance in the
-  inspector for 皇 `U+3D06C` on the `歧义與缺字` preset, inspector output for `干`, `干杯`,
-  `玻璃`, `玉`/`王`, `萬`, `U+F900`, copy-to-clipboard behaviour, five licence links, a
-  390 px mobile viewport with no horizontal overflow, and hosting the build under a
-  `/atlas/` sub-path with all fonts and licence links still resolving. There were no console
-  errors, page errors, failed requests or HTTP ≥400 responses.
+  93 assertions covering the Traditional default and example content, the Traditional-input
+  hint, candidate-code disambiguation, provisional & unverified toggle (P and Z placeholders
+  and badges), 漢典 provenance in the inspector for 皇 `U+3D06C` on the `歧義與缺字` preset,
+  inspector output for `了`, Simplified `干` / `干杯`, `玻璃`, `玉`/`王`, `萬`, `U+F900`,
+  copy-to-clipboard behaviour, five licence links, a 390 px mobile viewport with no
+  horizontal overflow, and hosting the build under a `/atlas/` sub-path with all fonts and
+  licence links still resolving. There were no console errors, page errors, failed requests
+  or HTTP ≥400 responses.
 
 ## Project structure
 
@@ -411,8 +427,10 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
 - **Post-Shuowen characters are absent.** Common characters such as `玻`, `璃`, `於` and `俯`
   have no entry in the bundled data; the app reports them as missing rather than synthesising
   a form. Coverage stops at Unicode 18.0's 11,328 Seal identities.
-- **Not a semantic parser.** Simplified characters with several historical equivalents
-  (`后`, `发`, `干`, `了`, `余`, `里`, `只`, `云`, `系` …) stay flagged unless a lexicalised
+- **Not a semantic parser.** Traditional input avoids most merged-character ambiguity up
+  front, but both scripts pass through the same OpenCC candidate tables: Simplified
+  characters with several historical equivalents (`后`, `发`, `干`, `了`, `余`, `里`, `只`,
+  `云`, `系` …) and shared characters (`了`, `象`, `杯`) stay flagged unless a lexicalised
   phrase resolves them. `干杯` is found as a phrase candidate `乾杯` but is only partly
   attested, so it remains context-needed. Phrase status is token-level, so a variant inside a
   phrase marks all cells of that phrase visually (see “Phrase-level note”).
@@ -445,7 +463,7 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
   repository root is not); 漢典 cannot dedicate third-party rights. LXGW's reserved-name
   permission and both mirrors' terms must be rechecked whenever the pins change. The derived
   WOFF2 files are for web delivery only.
-- **Bundle size.** Lookup tables ship inside the single JS chunk (≈905 KB gzip) to keep the
+- **Bundle size.** Lookup tables ship inside the single JS chunk (≈906 KB gzip) to keep the
   app fully offline and statically deployable; fonts add ≈10.5 MB. Code-splitting or
   lazy-loading the provisional font would be a straightforward future optimisation.
 - **Browser coverage and new code points.** Unicode 18.0 Seal characters are not in system

@@ -1,5 +1,5 @@
 {
-  "name": "seal-atlas",
+  "name": "seal-script-atlas",
   "private": true,
   "version": "0.1.0",
   "description": "A deterministic, source-linked Small Seal (小篆) character atlas for calligraphy reference.",

@@ -1,4 +1,4 @@
-# 小篆 Atlas · Seal Atlas
+# 小篆 Atlas · Seal Script Atlas
 
 A deterministic, source-linked web atlas that turns Simplified or Traditional Chinese text
 into historically attested **Small Seal (小篆)** characters for calligraphy reference.
@@ -10,6 +10,7 @@ told apart at a glance. Every mapping is a lookup in pinned Unicode and OpenCC t
 is no language model, no generated image, and no “seal-style” approximation of a modern
 character. If the data cannot attest a form, the app says so.
 
+- **Live site:** <https://martinctc.github.io/seal-script-atlas/>
 - **Stack:** Vite 8 + React 19 + TypeScript 7, static build, no backend, no runtime network calls.
 - **Code licence:** MIT (`LICENSE`). Bundled data and fonts keep their upstream licences
   (`THIRD_PARTY_NOTICES.md`, full texts in `public/licenses/`).
@@ -376,6 +377,9 @@ See `THIRD_PARTY_NOTICES.md` for file-level detail, modification notes and copyr
 
 ```text
 .
+├─ .github/workflows/
+│  ├─ ci.yml                     # verify, test and build on pushes and pull requests
+│  └─ pages.yml                  # build and deploy to GitHub Pages on main
 ├─ docs/TECHNICAL_PLAN.md        # pre-implementation plan (reconciled with final build)
 ├─ scripts/
 │  ├─ fetch_sources.mjs          # pinned downloads → cache (Node 20+, tar, no git)

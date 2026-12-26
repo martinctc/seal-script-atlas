@@ -1,4 +1,4 @@
-import { TIER_INFO } from "../lib/labels";
+import { getCopy, getTierInfo, type Lang } from "../lib/i18n";
 import type { GlyphTier, ResolvedIdentity } from "../lib/types";
 
 interface SealGlyphProps {
@@ -8,6 +8,7 @@ interface SealGlyphProps {
   /** Render a placeholder even when the glyph is provisional and hidden. */
   placeholder?: string;
   className?: string;
+  lang: Lang;
 }
 
 export function glyphTier(
@@ -34,7 +35,10 @@ export function SealGlyph({
   showProvisional = true,
   placeholder,
   className = "",
+  lang,
 }: SealGlyphProps) {
+  const copy = getCopy(lang);
+  const tierInfo = getTierInfo(lang);
   const resolution = glyphTier(identity, showProvisional);
   const base = `seal-glyph seal-glyph--${size} ${className}`.trim();
 
@@ -51,13 +55,13 @@ export function SealGlyph({
       <span
         className={`${base} seal-glyph--none`}
         role="img"
-        aria-label={`${identity!.code}: no glyph asset`}
-        title="Attested identity, but no bundled glyph asset at the pinned commits"
+        aria-label={copy.glyph.noAssetAria(identity!.code)}
+        title={copy.glyph.noAssetTitle}
       >
         <span className="seal-glyph__placeholder" aria-hidden="true">
-          {placeholder ?? "□"}
+          {placeholder ?? copy.glyph.placeholderNoAsset}
         </span>
-        <span className="sr-only">No glyph asset</span>
+        <span className="sr-only">{copy.glyph.noAssetSr}</span>
       </span>
     );
   }
@@ -69,25 +73,28 @@ export function SealGlyph({
       <span
         className={`${base} seal-glyph--hidden seal-glyph--hidden-${tier}`}
         role="img"
-        aria-label={`${identity!.code}: ${isZdic ? "unverified 漢典 glyph" : "provisional glyph"} hidden`}
-        title={`${
-          isZdic ? "Unverified 漢典 glyph" : "Provisional glyph"
-        } hidden (toggle “Show provisional & unverified” to view)`}
+        aria-label={
+          isZdic ? copy.glyph.hiddenZdicAria(identity!.code) : copy.glyph.hiddenProvAria(identity!.code)
+        }
+        title={isZdic ? copy.glyph.hiddenZdicTitle : copy.glyph.hiddenProvTitle}
       >
         <span className="seal-glyph__placeholder" aria-hidden="true">
           {isZdic ? "Z" : "P"}
         </span>
-        <span className="sr-only">{isZdic ? "Unverified 漢典 glyph hidden" : "Provisional glyph hidden"}</span>
+        <span className="sr-only">
+          {isZdic ? copy.glyph.hiddenZdicSr : copy.glyph.hiddenProvSr}
+        </span>
       </span>
     );
   }
 
+  const tierLabel = tierInfo[resolution].label;
   return (
     <span
       className={`${base} seal-glyph--${resolution}`}
       role="img"
-      aria-label={`${identity!.code} (${TIER_INFO[resolution].label})`}
-      title={`${identity!.code} · ${TIER_INFO[resolution].label}`}
+      aria-label={copy.glyph.labelAria(identity!.code, tierLabel)}
+      title={copy.glyph.labelTitle(identity!.code, tierLabel)}
     >
       {identity!.char}
     </span>

@@ -4,7 +4,8 @@ Status: written before implementation, 2026-12-24. This plan is intentionally sh
 implementation and its README carry the detail. Paths, counts and status names below were
 reconciled with the delivered build on 2026-12-24, again on 2026-12-25 after the 漢典 gap-fill
 tier and the Kaiyuan licence remediation were added, and on 2026-12-26 after the bundled
-examples moved to Traditional input; the “as built” summary is in §8.
+examples moved to Traditional input and the bilingual UI toggle was added; the “as built”
+summary is in §8.
 
 ## 1. Scope and non-goals
 
@@ -142,6 +143,17 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
 - **Other controls:** copy Seal text / copy reading, provisional & unverified toggle,
   responsive layout down to 390 px, five licence links, and a footer repeating the `U+3D06D`
   deviation.
+- **Bilingual UI (added 2026-12-26):** the header carries a segmented language toggle
+  (`中文` / `英文` in Chinese mode, `Chinese` / `English` in English mode). Traditional
+  Chinese (`zh-Hant`, brand `小篆圖譜`) is the default; English switches the whole interface,
+  document title/meta description, `<html lang>`, ARIA labels/tooltips, missing placeholder
+  (`缺` ↔ `∅`), inspector explanations and provenance presentation (CCZ status/kind/side/juan,
+  漢典 form/book and watermark note), while example/reading text stays Chinese and code
+  points, font names and licence files are unchanged. The choice is stored in
+  `localStorage` (`seal-script-atlas.lang`) with safe fallback to `zh` for invalid/blank
+  values. English `ResolvedToken.reasons` stay byte-identical to the legacy strings; `zh`
+  is rendered from structured `reasonDetails` in `src/lib/i18n.ts`, and a small `RichText`
+  renderer supports only `<strong>`/`<code>` in internal copy.
 - **Future hooks:** the resolution result carries the full candidate trace and per-cell
   alternative groups; glyph assets carry tier/edition/provenance fields, so oracle-bone or
   bronze assets, contextual rerankers and layout exporters can be added without changing the
@@ -213,16 +225,23 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   texts in `public/licenses/` (incl. remediated `Kaiyuan-OFL.txt`, 6,500 B, and
   `Zdic-CC0.txt`, 2,818 B).
 - **Engine and UI:** `engine.ts` (`createSealIndex`, `resolveText`, `resolveIdentity`,
-  `defaultCellKey`, `findCell`, code-point labels; five-tier counts), `SealGlyph`,
-  `GlyphStrip`, `DetailPanel` (incl. `ZdicProvenanceBox`), `App`, `presets.ts` (three
-  Traditional Chinese examples; UI copy recommends Traditional while Simplified continues
-  through OpenCC's phrase-aware candidates); warm paper/cinnabar styling with slate 漢典
-  styling; four bundled `@font-face` aliases.
-- **Checks run (2026-12-26):** `npm run data:verify` — 132/132 with the pinned cache and
-  92/92 without. `npm test` — 25/25 Vitest tests. `npm run build` — `dist/index.html`
-  0.85 KB, CSS 32.0 KB, JS ≈4.66 MB (gzip ≈906 KB). Playwright (Edge headless) —
-  93 assertions across desktop (1440 px), mobile (390 px) and `/atlas/` sub-path
-  hosting, no console/page errors or failed requests.
+  `defaultCellKey`, `findCell`, code-point labels; five-tier counts; structured
+  `reasonDetails` alongside the legacy English `reasons`), `i18n.ts` (zh/en metadata, copy,
+  reason rendering, data-origin localization, `LANG_STORAGE_KEY` / `loadStoredLang` /
+  `storeLang`), `RichText`, `SealGlyph`, `GlyphStrip`, `DetailPanel` (incl.
+  `ZdicProvenanceBox` localized), `App` (language state, header segmented toggle, `<html
+  lang>`/title/meta updates), `presets.ts` (three Traditional Chinese examples; UI copy
+  recommends Traditional while Simplified continues through OpenCC's phrase-aware
+  candidates; preset names stay Chinese in both languages); warm paper/cinnabar styling with
+  slate 漢典 styling; four bundled `@font-face` aliases.
+- **Checks run (2026-12-26, after the bilingual UI):** `npm run data:verify` — 132/132 with
+  the pinned cache and 92/92 without. `npm test` — 32/32 Vitest tests (25 engine/data + 7
+  i18n). `npx tsc -b --pretty false` — clean. `npm run build` — `dist/index.html` 0.81 KB
+  (gzip 0.56 KB), CSS 32.71 KB (gzip 7.16 KB), JS 4,684.65 KB (gzip 913.66 KB). Playwright
+  (Edge headless) — 352/352 bilingual assertions across desktop (1440 px), mobile (390 px),
+  persistence/reload, invalid/blank storage fallback, live language switching and `/atlas/`
+  sub-path hosting, with 0 console errors, page errors, failed requests or HTTP ≥400
+  responses.
 - **Resolved during implementation:** compatibility normalisation is an explicit `compat`
   layer; the reverse index is built from `identities[].modern`; phrase candidates inherit
   token-level status; candidate code lines include code points to separate visually
@@ -230,7 +249,9 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   2026-12-25 the approved 漢典 gap-fill tier and Kaiyuan OFL remediation were added (see
   `docs/audit-hanzi-glyphs.md` §10). On 2026-12-26 the bundled examples moved to Traditional
   input and the UI began recommending Traditional; Simplified input still goes through the
-  same OpenCC candidate chain.
+  same OpenCC candidate chain. Later on 2026-12-26 the bilingual Chinese-default / English
+  toggle was added (`zh-Hant` default, English persisted across reloads, localized
+  inspector and provenance presentation, example texts kept Chinese).
 
 ## 9. Primary references
 

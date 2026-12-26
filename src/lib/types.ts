@@ -175,6 +175,31 @@ export interface CandidateResolution {
 export type TokenStatus = "direct" | "variant" | "context" | "missing" | "passthrough";
 export type TokenKind = "text" | "newline" | "passthrough";
 
+/** One `SealVariants` transcription step (Traditional form → variant transcription). */
+export interface VariantPair {
+  trad: string;
+  transcription: string;
+}
+
+/** One candidate reading for the “readings disagree” explanation. */
+export interface CandidateReading {
+  trad: string;
+  identityCps: number[];
+}
+
+/**
+ * Language-neutral explanation data for why a token received its status.
+ * The UI renders these in the active language; `ResolvedToken.reasons` keeps
+ * the pre-rendered English sentences for back-compatibility and tests.
+ */
+export type ReasonDetail =
+  | { code: "missing"; text: string }
+  | { code: "unattestedDefault"; trad: string; alternativeCount: number }
+  | { code: "partlyAttested"; trad: string }
+  | { code: "variantReliance"; pairs: VariantPair[] }
+  | { code: "readingsDisagree"; readings: CandidateReading[] }
+  | { code: "variantMapped"; pairs: VariantPair[]; identityCps: number[] };
+
 export interface AlternativeOption {
   identity: ResolvedIdentity;
   candidateIndex: number;
@@ -219,7 +244,10 @@ export interface ResolvedToken {
   phrase?: string;
   source?: CandidateSource;
   status: TokenStatus;
+  /** Pre-rendered English explanations (kept for back-compatibility). */
   reasons: string[];
+  /** Localisable explanation data; rendered in the active UI language. */
+  reasonDetails: ReasonDetail[];
   candidates: CandidateResolution[];
   cells: ResolvedCell[];
 }

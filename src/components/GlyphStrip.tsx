@@ -1,4 +1,5 @@
-import { STATUS_INFO, TIER_INFO, truncateMiddle } from "../lib/labels";
+import { getCopy, getStatusInfo, getTierInfo, type Lang } from "../lib/i18n";
+import { truncateMiddle } from "../lib/labels";
 import type { ResolutionResult, ResolvedToken } from "../lib/types";
 import { SealGlyph } from "./SealGlyph";
 
@@ -7,6 +8,7 @@ interface GlyphStripProps {
   selectedKey: string | null;
   onSelect: (key: string) => void;
   showProvisional: boolean;
+  lang: Lang;
 }
 
 function readingLabel(originalInput: string, transcription: string): string {
@@ -20,10 +22,12 @@ export function GlyphStrip({
   selectedKey,
   onSelect,
   showProvisional,
+  lang,
 }: GlyphStripProps) {
+  const copy = getCopy(lang);
   return (
     <div className="strip-wrap">
-      <div className="glyph-strip" role="group" aria-label="Small Seal output">
+      <div className="glyph-strip" role="group" aria-label={copy.strip.groupAria}>
         {result.tokens.map((token) => {
           if (token.kind === "newline") {
             return <span key={token.id} className="strip-break" aria-hidden="true" />;
@@ -35,19 +39,28 @@ export function GlyphStrip({
                 className={`strip-passthrough${
                   /\s/.test(token.input) ? " strip-passthrough--space" : ""
                 }`}
-                title="Passed through unchanged"
+                title={copy.strip.passthroughTitle}
               >
                 {token.input === " " ? "\u00A0" : token.input}
               </span>
             );
           }
-          return <TokenCells key={token.id} token={token} selectedKey={selectedKey} onSelect={onSelect} showProvisional={showProvisional} />;
+          return (
+            <TokenCells
+              key={token.id}
+              token={token}
+              selectedKey={selectedKey}
+              onSelect={onSelect}
+              showProvisional={showProvisional}
+              lang={lang}
+            />
+          );
         })}
       </div>
 
       {result.tokens.length > 0 && (
-        <div className="strip-reading" aria-label="Reading used for the strip">
-          <span className="strip-reading__label">Reading</span>
+        <div className="strip-reading" aria-label={copy.strip.readingAria}>
+          <span className="strip-reading__label">{copy.strip.readingLabel}</span>
           <span className="strip-reading__text">{result.transcriptionText || "—"}</span>
         </div>
       )}
@@ -60,12 +73,18 @@ function TokenCells({
   selectedKey,
   onSelect,
   showProvisional,
+  lang,
 }: {
   token: ResolvedToken;
   selectedKey: string | null;
   onSelect: (key: string) => void;
   showProvisional: boolean;
+  lang: Lang;
 }) {
+  const copy = getCopy(lang);
+  const statusInfo = getStatusInfo(lang);
+  const tierInfo = getTierInfo(lang);
+
   return (
     <>
       {token.cells.map((cell) => {
@@ -88,15 +107,15 @@ function TokenCells({
         const chain = `${cell.originalInput} → ${cell.trad}${
           cell.transcription !== cell.trad ? ` → ${cell.transcription}` : ""
         }`;
-        const titleParts = [chain, STATUS_INFO[status].label];
+        const titleParts = [chain, statusInfo[status].label];
         if (primary) {
-          titleParts.push(primary.code, TIER_INFO[primary.glyph.tier].label);
+          titleParts.push(primary.code, tierInfo[primary.glyph.tier].label);
         } else if (status === "missing") {
-          titleParts.push("no attested Seal form");
+          titleParts.push(copy.strip.noAttestedTitle);
         } else {
-          titleParts.push("default reading unattested; see alternatives");
+          titleParts.push(copy.strip.unattestedDefaultTitle);
         }
-        if (token.phrase) titleParts.push(`phrase: ${truncateMiddle(token.phrase, 18)}`);
+        if (token.phrase) titleParts.push(copy.strip.phraseTitle(truncateMiddle(token.phrase, 18)));
 
         return (
           <button
@@ -109,10 +128,15 @@ function TokenCells({
           >
             <span className="strip-tile__glyph">
               {primary ? (
-                <SealGlyph identity={primary} size="lg" showProvisional={showProvisional} />
+                <SealGlyph
+                  identity={primary}
+                  size="lg"
+                  showProvisional={showProvisional}
+                  lang={lang}
+                />
               ) : (
                 <span className="strip-placeholder" aria-hidden="true">
-                  {status === "missing" ? "缺" : "?"}
+                  {status === "missing" ? copy.strip.missingPlaceholder : "?"}
                 </span>
               )}
               {status === "context" && (
@@ -139,10 +163,12 @@ function TokenCells({
               {primary && <span className={`dot dot--tier-${tier}`} />}
             </span>
             <span className="sr-only">
-              {STATUS_INFO[status].label}
+              {statusInfo[status].label}
               {primary
-                ? `, ${primary.code}, ${TIER_INFO[primary.glyph.tier].label}`
-                : ", no primary glyph"}
+                ? `${copy.strip.srJoin}${primary.code}${copy.strip.srJoin}${
+                    tierInfo[primary.glyph.tier].label
+                  }`
+                : copy.strip.srNoPrimary}
             </span>
           </button>
         );

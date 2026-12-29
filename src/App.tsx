@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DetailPanel } from "./components/DetailPanel";
 import { GlyphStrip } from "./components/GlyphStrip";
 import { RichText } from "./components/RichText";
-import { sealData, sealIndex } from "./lib/data";
-import { defaultCellKey, findCell, resolveText } from "./lib/engine";
+import { defaultCellKey, findCell, resolveText, type SealIndex } from "./lib/engine";
+import { ensureTierFont, useFontStatus } from "./lib/fontStatus";
 import {
   HTML_LANG,
   getCopy,
@@ -17,7 +17,13 @@ import {
 } from "./lib/i18n";
 import { STATUS_ORDER } from "./lib/labels";
 import { DEFAULT_PRESET, PRESETS } from "./lib/presets";
-import type { GlyphTier } from "./lib/types";
+import type { GlyphTier, RawSealData } from "./lib/types";
+import { buildShareQuery, readShareState } from "./lib/urlState";
+
+export interface AtlasData {
+  sealData: RawSealData;
+  sealIndex: SealIndex;
+}
 
 type CopyKind = "seal" | "reading";
 
@@ -49,13 +55,19 @@ async function writeClipboard(text: string): Promise<void> {
   document.body.removeChild(area);
 }
 
-export default function App() {
-  const [lang, setLang] = useState<Lang>(() => loadStoredLang());
-  const [input, setInput] = useState(DEFAULT_PRESET.text);
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [showProvisional, setShowProvisional] = useState(true);
+function AtlasApp({ data }: { data: AtlasData }) {
+  const { sealData, sealIndex } = data;
+  const [initialShare] = useState(() => readShareState());
+  const [lang, setLang] = useState<Lang>(() => initialShare.lang ?? loadStoredLang());
+  const [input, setInput] = useState(() => initialShare.text ?? DEFAULT_PRESET.text);
+  const [selectedKey, setSelectedKey] = useState<string | null>(() => initialShare.cell);
+  const [showProvisional, setShowProvisional] = useState(
+    () => initialShare.showProvisional ?? true,
+  );
   const [copied, setCopied] = useState<CopyKind | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const copyTimer = useRef<number | null>(null);
+  const linkTimer = useRef<number | null>(null);
 
   const copy = getCopy(lang);
   const statusInfo = getStatusInfo(lang);
@@ -67,6 +79,16 @@ export default function App() {
     () => findCell(result, selectedKey) ?? findCell(result, defaultCellKey(result)) ?? null,
     [result, selectedKey],
   );
+  const fontStatus = useFontStatus();
+  const failedFontTiers = TIER_ORDER.filter(
+    (tier) => tier !== "none" && fontStatus[tier] === "error",
+  );
+
+  useEffect(() => {
+    for (const tier of TIER_ORDER) {
+      if (tier !== "none" && result.summary.tiers[tier] > 0) ensureTierFont(tier);
+    }
+  }, [result]);
 
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[lang];
@@ -77,8 +99,24 @@ export default function App() {
   }, [lang, copy]);
 
   useEffect(() => {
+    const query = buildShareQuery({
+      lang,
+      text: input,
+      cell: selectedKey,
+      showProvisional,
+      defaultText: DEFAULT_PRESET.text,
+    });
+    const next = `${window.location.pathname}${query}${window.location.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (current !== next) {
+      window.history.replaceState(window.history.state, "", next);
+    }
+  }, [lang, input, selectedKey, showProvisional]);
+
+  useEffect(() => {
     return () => {
       if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+      if (linkTimer.current !== null) window.clearTimeout(linkTimer.current);
     };
   }, []);
 
@@ -105,6 +143,19 @@ export default function App() {
     }
   };
 
+  const handleCopyLink = async () => {
+    try {
+      await writeClipboard(window.location.href);
+      setCopiedLink(true);
+      if (linkTimer.current !== null) window.clearTimeout(linkTimer.current);
+      linkTimer.current = window.setTimeout(() => setCopiedLink(false), 1600);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
+  const handlePrint = () => window.print();
+
   const counts = sealData.meta.counts;
   const summary = result.summary;
   const totalCells = STATUS_ORDER.reduce((sum, status) => sum + summary.cellsByStatus[status], 0);
@@ -117,6 +168,9 @@ export default function App() {
 
   return (
     <div className="app" data-lang={lang}>
+      <a className="skip-link" href="#workspace">
+        {copy.a11y.skipToContent}
+      </a>
       <header className="site-header">
         <div className="brand">
           <div className="brand__seal" aria-hidden="true">
@@ -143,6 +197,7 @@ export default function App() {
               type="button"
               className={`lang-toggle__btn${lang === "zh" ? " is-active" : ""}`}
               data-lang="zh"
+              lang="zh-Hant"
               aria-pressed={lang === "zh"}
               onClick={() => changeLang("zh")}
             >
@@ -152,6 +207,7 @@ export default function App() {
               type="button"
               className={`lang-toggle__btn${lang === "en" ? " is-active" : ""}`}
               data-lang="en"
+              lang="en"
               aria-pressed={lang === "en"}
               onClick={() => changeLang("en")}
             >
@@ -175,7 +231,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="workspace">
+      <main className="workspace" id="workspace" tabIndex={-1}>
         <div className="workspace__main">
           <section className="card input-card" aria-label={copy.input.cardAria}>
             <div className="card__head">
@@ -221,10 +277,36 @@ export default function App() {
           </section>
 
           <section className="card result-card" aria-label={copy.result.cardAria}>
+            {failedFontTiers.length > 0 && (
+              <div className="font-alert" role="alert">
+                <p>
+                  <RichText
+                    text={copy.fontFailure.body(
+                      failedFontTiers
+                        .map((tier) => tierInfo[tier].label)
+                        .join(lang === "zh" ? "、" : ", "),
+                    )}
+                  />
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--small"
+                  onClick={() => {
+                    for (const tier of failedFontTiers) {
+                      ensureTierFont(tier, { force: true });
+                    }
+                  }}
+                >
+                  {copy.fontFailure.retry}
+                </button>
+              </div>
+            )}
             <div className="result-head">
               <div className="result-head__title">
                 <h2 className="card__title">{copy.result.title}</h2>
-                <p className="card__hint">{summaryLine}</p>
+                <p className="card__hint" aria-live="polite" aria-atomic="true">
+                  {summaryLine}
+                </p>
               </div>
               <div className="result-actions">
                 <label className="switch" title={copy.result.toggleTitle}>
@@ -254,8 +336,24 @@ export default function App() {
                 >
                   {copied === "reading" ? copy.result.copied : copy.result.copyReading}
                 </button>
+                <span className="result-actions__divider" aria-hidden="true" />
+                <button type="button" className="btn" onClick={handleCopyLink}>
+                  {copiedLink ? copy.result.copiedLink : copy.result.copyLink}
+                </button>
+                <button type="button" className="btn" onClick={handlePrint}>
+                  {copy.result.print}
+                </button>
               </div>
             </div>
+            <span className="sr-only" role="status" aria-live="polite">
+              {copied
+                ? copy.result.copied
+                : copiedLink
+                  ? copy.result.copiedLink
+                  : hasTokens
+                    ? copy.a11y.resultStatus
+                    : ""}
+            </span>
 
             {hasTokens && (
               <div className="summary-row">
@@ -401,6 +499,8 @@ export default function App() {
           cell={selectedCell}
           showProvisional={showProvisional}
           lang={lang}
+          sealData={sealData}
+          sealIndex={sealIndex}
         />
       </main>
 
@@ -453,6 +553,56 @@ export default function App() {
           </a>
         </p>
       </footer>
+    </div>
+  );
+}
+
+/**
+ * Shell that loads the bulky dictionary/glyph JSON as a separate chunk so the
+ * interface chrome can paint before the lookup tables are parsed.
+ */
+export default function App() {
+  const [data, setData] = useState<AtlasData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [lang] = useState<Lang>(() => loadStoredLang());
+
+  useEffect(() => {
+    let cancelled = false;
+    import("./lib/data")
+      .then((module) => {
+        if (!cancelled) setData({ sealData: module.sealData, sealIndex: module.sealIndex });
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (data) return;
+    const copy = getCopy(lang);
+    document.documentElement.lang = HTML_LANG[lang];
+    document.title = copy.document.title;
+  }, [data, lang]);
+
+  if (data) return <AtlasApp data={data} />;
+
+  const copy = getCopy(lang);
+  return (
+    <div className="app app--loading" data-lang={lang}>
+      <div className="loading-shell" role="status" aria-live="polite">
+        <div className="loading-shell__mark seal-font-lxgw" aria-hidden="true">
+          篆
+        </div>
+        <p>{failed ? copy.loading.failed : copy.loading.loading}</p>
+        {failed && (
+          <button type="button" className="btn" onClick={() => window.location.reload()}>
+            {copy.loading.reload}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

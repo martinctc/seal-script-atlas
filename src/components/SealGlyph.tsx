@@ -1,3 +1,4 @@
+import { TIER_FONT_BADGE, useFontStatus } from "../lib/fontStatus";
 import { getCopy, getTierInfo, type Lang } from "../lib/i18n";
 import type { GlyphTier, ResolvedIdentity } from "../lib/types";
 
@@ -39,6 +40,7 @@ export function SealGlyph({
 }: SealGlyphProps) {
   const copy = getCopy(lang);
   const tierInfo = getTierInfo(lang);
+  const fontStatus = useFontStatus();
   const resolution = glyphTier(identity, showProvisional);
   const base = `seal-glyph seal-glyph--${size} ${className}`.trim();
 
@@ -89,6 +91,23 @@ export function SealGlyph({
   }
 
   const tierLabel = tierInfo[resolution].label;
+
+  if (fontStatus[resolution] === "error") {
+    return (
+      <span
+        className={`${base} seal-glyph--font-error`}
+        role="img"
+        aria-label={copy.glyph.fontFailedAria(identity!.code, tierLabel)}
+        title={copy.glyph.fontFailedTitle}
+      >
+        <span className="seal-glyph__placeholder" aria-hidden="true">
+          {TIER_FONT_BADGE[resolution]}
+        </span>
+        <span className="sr-only">{copy.glyph.fontFailedSr}</span>
+      </span>
+    );
+  }
+
   return (
     <span
       className={`${base} seal-glyph--${resolution}`}

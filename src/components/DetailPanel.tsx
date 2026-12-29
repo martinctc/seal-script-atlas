@@ -1,5 +1,7 @@
-import { commonsUrl, sealData, sealIndex } from "../lib/data";
-import { charCodeLabel, codePointHex, codePointLabel, findToken } from "../lib/engine";
+import { useEffect } from "react";
+import { charCodeLabel, codePointHex, codePointLabel, findToken, type SealIndex } from "../lib/engine";
+import { ensureTierFont } from "../lib/fontStatus";
+import { commonsUrl } from "../lib/links";
 import {
   cczJuanLabel,
   cczKindLabel,
@@ -23,6 +25,7 @@ import { SOURCE_ORDER, formatRadical, truncateMiddle } from "../lib/labels";
 import type {
   CandidateResolution,
   ResolutionResult,
+  RawSealData,
   ResolvedCell,
   ResolvedIdentity,
   ResolvedToken,
@@ -36,6 +39,8 @@ interface DetailPanelProps {
   cell: ResolvedCell | null;
   showProvisional: boolean;
   lang: Lang;
+  sealData: RawSealData;
+  sealIndex: SealIndex;
 }
 
 interface IdentityCardProps {
@@ -45,6 +50,8 @@ interface IdentityCardProps {
   tagTone?: "primary" | "alternative" | "sibling";
   extraNote?: string;
   lang: Lang;
+  sealData: RawSealData;
+  sealIndex: SealIndex;
 }
 
 function formatScore(value: number): string {
@@ -60,10 +67,14 @@ function ZdicProvenanceBox({
   identity,
   zdic,
   lang,
+  sealData,
+  sealIndex,
 }: {
   identity: ResolvedIdentity;
   zdic: ZdicProvenance;
   lang: Lang;
+  sealData: RawSealData;
+  sealIndex: SealIndex;
 }) {
   const copy = getCopy(lang);
   const tierInfo = getTierInfo(lang);
@@ -157,6 +168,8 @@ function IdentityCard({
   tagTone = "primary",
   extraNote,
   lang,
+  sealData,
+  sealIndex,
 }: IdentityCardProps) {
   const copy = getCopy(lang);
   const tierInfo = getTierInfo(lang);
@@ -209,7 +222,15 @@ function IdentityCard({
             <RichText text={copy.detail.identity.lxgw} />
           </p>
         )}
-        {tier === "zdic" && zdic && <ZdicProvenanceBox identity={identity} zdic={zdic} lang={lang} />}
+        {tier === "zdic" && zdic && (
+          <ZdicProvenanceBox
+            identity={identity}
+            zdic={zdic}
+            lang={lang}
+            sealData={sealData}
+            sealIndex={sealIndex}
+          />
+        )}
         {ccz && (
           <>
             <dl className="provenance-list">
@@ -353,10 +374,23 @@ function CandidateRow({
   );
 }
 
-export function DetailPanel({ result, cell, showProvisional, lang }: DetailPanelProps) {
+export function DetailPanel({
+  result,
+  cell,
+  showProvisional,
+  lang,
+  sealData,
+  sealIndex,
+}: DetailPanelProps) {
   const copy = getCopy(lang);
   const statusInfo = getStatusInfo(lang);
   const token = cell ? findToken(result, cell.tokenId) : undefined;
+
+  useEffect(() => {
+    if (!cell) return;
+    for (const identity of cell.identities) ensureTierFont(identity.glyph.tier);
+    for (const alt of cell.alternatives) ensureTierFont(alt.identity.glyph.tier);
+  }, [cell]);
 
   if (!cell || !token) {
     return (
@@ -520,6 +554,8 @@ export function DetailPanel({ result, cell, showProvisional, lang }: DetailPanel
             identity={identity}
             showProvisional={showProvisional}
             lang={lang}
+            sealData={sealData}
+            sealIndex={sealIndex}
             tag={
               multiIdentity
                 ? index === 0
@@ -560,6 +596,8 @@ export function DetailPanel({ result, cell, showProvisional, lang }: DetailPanel
                 identity={alt.identity}
                 showProvisional={showProvisional}
                 lang={lang}
+                sealData={sealData}
+                sealIndex={sealIndex}
                 tag={copy.detail.alternatives.tag(chain)}
                 tagTone="alternative"
                 extraNote={copy.detail.alternatives.sourceNote(

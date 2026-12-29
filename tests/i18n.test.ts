@@ -67,6 +67,17 @@ describe("i18n defaults and metadata", () => {
     expect(getCopy("zh").header.brandAccent).toBe("圖譜");
     expect(getCopy("en").header.brandMain).toBe("Seal Script");
     expect(getCopy("en").header.brandAccent).toBe("Atlas");
+    // The toggle always shows each language in its own script, in both UI languages.
+    expect(getCopy("zh").language).toEqual({
+      groupLabel: "介面語言",
+      zh: "中文",
+      en: "English",
+    });
+    expect(getCopy("en").language).toEqual({
+      groupLabel: "Interface language",
+      zh: "中文",
+      en: "English",
+    });
     expect(getCopy("zh").document.title).toContain("小篆圖譜");
     expect(getCopy("en").document.title).toContain("Seal Script Atlas");
   });

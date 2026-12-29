@@ -3,9 +3,10 @@
 Status: written before implementation, 2026-12-24. This plan is intentionally short; the
 implementation and its README carry the detail. Paths, counts and status names below were
 reconciled with the delivered build on 2026-12-24, again on 2026-12-25 after the 漢典 gap-fill
-tier and the Kaiyuan licence remediation were added, and on 2026-12-26 after the bundled
-examples moved to Traditional input and the bilingual UI toggle was added; the “as built”
-summary is in §8.
+tier and the Kaiyuan licence remediation were added, on 2026-12-26 after the bundled examples
+moved to Traditional input and the bilingual UI toggle was added, and on 2026-12-29 after
+native toggle labels, E2E/CI, lazy data loading, webfont failure handling, share/print/a11y
+polish and the Shuowen gloss evaluation were completed; the “as built” summary is in §8.
 
 ## 1. Scope and non-goals
 
@@ -47,7 +48,7 @@ layouts — can attach at the right layer without changing the mapping tables.
 | [UAX #60](https://www.unicode.org/reports/tr60/tr60-3.html) | Unicode 18.0.0 | Unicode Terms of Use (reference only) | Meaning and status of `kSEAL_*` properties; confirms source properties are normative, others provisional |
 | [Unicode 18.0 code charts / core spec](https://www.unicode.org/versions/Unicode18.0.0/) | 2026-09-16 | Unicode Terms of Use (reference only) | Block definition U+3D000..U+3FC3F; block and script name are `Seal`, displayed as Small Seal |
 | [OpenCC](https://github.com/BYVoid/OpenCC) dictionaries `STPhrases.txt`, `STCharacters.txt`, `SealVariants.txt`, `SealCharacters.txt`, `CJK_Compatibility_Ideographs.txt`, `@reverse-prefer` | pinned at `553a89715de7a5dabcd5706b8987179e7fe82eec` in `scripts/fetch_sources.mjs` / `scripts/build_assets.py` (post-1.4.2 snapshot adding Unicode 18.0 Seal data) | Apache-2.0 | Simplified→Traditional candidates (49,312 phrases, 4,013 characters), variant transcription (1,080 entries), seal→modern reverse index, `@reverse-prefer` ranking (4 entries), compatibility normalisation (1,002 entries) |
-| [shuowenjiezi/shuowen](https://github.com/shuowenjiezi/shuowen) | not pinned, not fetched | Apache-2.0 | **Not used yet.** Candidate source for glosses and 正篆/重文/古文/籀文 labels; alignment to Seal code points needs review |
+| [shuowenjiezi/shuowen](https://github.com/shuowenjiezi/shuowen) | evaluated at `6553a350763ce4feca2c5d1cc2cad7e594dc2975`; not fetched or bundled | Apache-2.0 | **Deferred.** Candidate source for glosses and 正篆/重文 labels, but `seal_character` is not a Unicode Seal code point and head/index matching covers only 8,652/9,775 of 11,328 identities with multi-identity ambiguity; see `docs/shuowen-glosses-evaluation.md` |
 | [Kaiyuan Small Seal Font](https://github.com/frankslin/kaiyuan-small-seal-font) `glyphs/*.svg`, `data/approved.csv`, `data/provenance/glyphs.csv` | pinned at `97433695858330ec9fdb7de9c4604da2f635eba6` in the fetch/build scripts | SIL OFL 1.1 per upstream statements; upstream `OFL.txt` is non-official and not shipped — we emit the official OFL 1.1 body + upstream copyright line + addendum | Scan-traced CCZ glyphs for two derived web fonts; provenance per code point (10,980 SVG traces used; 1,197 approved, 9,761 aligned, 22 manual) |
 | [LXGW Seal](https://github.com/lxgw/LxgwSeal) `TTF/LXGWSeal-Regular.ttf` | pinned at `2b1d01195168110b9a8f3a8abaff844ff22fa716` in the fetch/build scripts | SIL OFL 1.1, Reserved Font Names + web-subset permission | Preferred reviewed glyph for the 165 Seal code points present in the pinned font (subset WOFF2) |
 | [漢典 (zdic.net) 小篆 gap fills](https://github.com/changweihua/hanzi-glyphs-svg) via `changweihua/hanzi-glyphs-svg` seal layer (`glyphs/seal/index.csv`, `glyphs/provenance/seal.jsonl`, 151 pinned SVGs) | pinned at `0760adbb5ec94dca127dcffbdafcc94321e026dd` in `scripts/fetch_sources.mjs` and `scripts/zdic-fills.json` | CC0 1.0 for the 漢典 書法 works (mirror seal layer only; repository as a whole is not CC0) | Unverified lowest-tier gap fills for the 151 identities with no LXGW or Kaiyuan glyph; per-glyph `zdic` provenance; `seal-atlas-zdic.woff2` |
@@ -127,8 +128,11 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
 
 - **Stack:** Vite 8 + React 19 + TypeScript 7, static build (`base: "./"` for sub-path
   hosting), no backend. Pure lookup engine in `src/lib/engine.ts`, generated data in
-  `src/data/`, four WOFF2 fonts in `public/fonts/` (the 漢典 subset is loaded only when a
-  `zdic` glyph is shown).
+  `src/data/`, four WOFF2 fonts in `public/fonts/` (requested per tier when that tier appears
+  in the result or inspector; the 漢典 subset is loaded only when a `zdic` glyph is shown).
+  The bulky JSON tables are an async Vite chunk (`src/lib/data.ts` imported dynamically from
+  the `App` shell), so the interface chrome paints before the tables parse; a localized
+  loading shell provides a reload action if the chunk fails.
 - **Screen:** input textarea with three Traditional Chinese examples (`千字文 · 開篇`,
   `歧義與缺字`, `說文解字 · 序`) and input copy recommending Traditional while explaining
   that Simplified input is converted through OpenCC's phrase-aware candidates first; output
@@ -140,12 +144,28 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   placeholders (`缺`), dashed provisional tiles with a `P` badge, dotted slate 漢典 tiles
   with a `Z` badge, a single “Show provisional & unverified” toggle, and explicit copy that
   mapping attestation is not a calligraphic quality guarantee and does not assert 正篆 status.
-- **Other controls:** copy Seal text / copy reading, provisional & unverified toggle,
-  responsive layout down to 390 px, five licence links, and a footer repeating the `U+3D06D`
-  deviation.
-- **Bilingual UI (added 2026-12-26):** the header carries a segmented language toggle
-  (`中文` / `英文` in Chinese mode, `Chinese` / `English` in English mode). Traditional
-  Chinese (`zh-Hant`, brand `小篆圖譜`) is the default; English switches the whole interface,
+- **Other controls:** copy Seal text / copy reading / copy link, print/save-as-PDF, provisional
+  & unverified toggle, responsive layout down to 390 px, five licence links, and a footer
+  repeating the `U+3D06D` deviation.
+- **Share, print and accessibility (added 2026-12-29):** the URL tracks `text`, `lang`,
+  `prov` and `cell` through `history.replaceState`, omits default values, and safely ignores
+  malformed parameters (`src/lib/urlState.ts`). Copy link copies the current URL with
+  localized feedback; Print / save PDF calls `window.print()` and a print stylesheet hides
+  interactive controls. A skip link targets the main workspace, global `:focus-visible`
+  outlines and `aria-live` summary/status regions are present, and reduced-motion preferences
+  are respected.
+- **Webfont failure handling (added 2026-12-29):** `src/lib/fontStatus.ts` tracks per-tier
+  webfont state via the CSS Font Loading API. A failed tier displays a localized alert with a
+  retry button and replaces affected glyphs with tier-letter placeholders (`L`/`R`/`P`/`Z`)
+  carrying localized aria/title/sr text; no system-font lookalike is substituted. Because a
+  failed CSS-connected `FontFace` is terminal, Retry registers a fresh `FontFace` with a
+  cache-busting `?retry=<timestamp>` URL and only clears placeholders if loading genuinely
+  succeeds.
+- **Bilingual UI (added 2026-12-26; native labels 2026-12-29):** the header carries a
+  segmented language toggle that always shows the native labels `中文` / `English` (with
+  `lang="zh-Hant"` / `lang="en"` on the buttons) in both UI languages; only the group label
+  is localized. Traditional Chinese (`zh-Hant`, brand `小篆圖譜`) is the default; English
+  switches the whole interface,
   document title/meta description, `<html lang>`, ARIA labels/tooltips, missing placeholder
   (`缺` ↔ `∅`), inspector explanations and provenance presentation (CCZ status/kind/side/juan,
   漢典 form/book and watermark note), while example/reading text stays Chinese and code
@@ -182,10 +202,18 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   inspector and the footer. `kSEAL_Rad` is likewise provisional; only the four
   `kSEAL_*Src` source properties are normative.
 - **OpenCC pin is not a release tag.** `553a897` sits after 1.4.2 (the repo still reports
-  1.4.2) and introduces the Unicode 18.0 Seal dictionaries; pin updates must be deliberate.
+  1.4.2) and introduces the Unicode 18.0 Seal dictionaries; pin updates must be deliberate
+  and follow the OpenCC pin-update checklist in README (update fetch/build pins, rebuild,
+  review semantic diff and worked examples, re-run verify/tests/E2E, update docs/licence).
 - **正篆 / 重文 classification is not in Unicode data.** The UI calls the first identity
-  “preferred for this transcription” and avoids asserting 正篆 status. `shuowen` text
-  alignment is the next step and needs validation; it is not fetched or bundled.
+  “preferred for this transcription” and avoids asserting 正篆 status. The Apache-2.0
+  `shuowenjiezi/shuowen` dataset was evaluated at commit
+  `6553a350763ce4feca2c5d1cc2cad7e594dc2975` on 2026-12-29: all 9,833 entries have
+  explanations, but `seal_character` is not a Unicode Seal code point (0/9,833 match) and
+  `wordhead`/`indexes` matching covers only 8,652 / 9,775 of 11,328 identities (head /
+  head-or-index), with 13 multi-identity referents matching multiple entries and 11 matching
+  none. Integration is deferred until an authoritative deterministic identity mapping and
+  variant mapping exist; see `docs/shuowen-glosses-evaluation.md`.
 - **Glyph review is incomplete.** Only 1,197 Kaiyuan traces are manually approved at the
   pinned commit (1,160 in the reviewed tier after LXGW precedence; 37 LXGW code points also
   have approved CCZ traces). 9,658 identities rely on provisional Kaiyuan traces, 151 on
@@ -201,14 +229,18 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   mixed-licence root (the 漢典 seal layer is CC0, the repository root is not), and 漢典’s
   terms must be rechecked when pins change. The Kaiyuan scripts’ own licence and Reserved
   Font Name are still TBD upstream, so only glyph sources and metadata are used and the
-  official OFL 1.1 text is shipped with an addendum. An upstream licence issue has not been
-  filed.
+  official OFL 1.1 text is shipped with an addendum. Filing an upstream licence issue remains
+  an optional follow-up and has not been done.
 - **Browser coverage and payload.** Unicode 18.0 Seal characters are not in system fonts;
-  the app relies on bundled webfonts. Lookup tables are bundled into the single JS chunk
-  (≈906 KB gzip) for offline use and the provisional font is 9.29 MB; splitting these is a
-  future optimisation. A failed webfont download is not yet detected explicitly.
+  the app relies on bundled webfonts. Lookup tables are split into an async data chunk
+  (≈826 KB gzip) loaded after the shell paints, and fonts are requested per tier, but the
+  provisional font is 9.29 MB and is fetched whenever a provisional glyph is shown. Further
+  font subsetting/deferral is a possible future optimisation. In browsers supporting the CSS
+  Font Loading API and `FontFace`, failed webfont downloads are detected with explicit
+  placeholders and manual retry; environments without those APIs are treated as loaded and
+  rely on normal CSS font loading.
 
-## 8. As built (reconciled 2026-12-24; updated 2026-12-25 and 2026-12-26)
+## 8. As built (reconciled 2026-12-24; updated 2026-12-25, 2026-12-26 and 2026-12-29)
 
 - **Scripts:** `scripts/fetch_sources.mjs` (pinned downloads via `fetch` + `tar`, `--force`,
   `--only=` incl. `zdic`, `SEAL_RESEARCH_DIR`), `scripts/build_assets.py` (data + fonts +
@@ -242,6 +274,28 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   persistence/reload, invalid/blank storage fallback, live language switching and `/atlas/`
   sub-path hosting, with 0 console errors, page errors, failed requests or HTTP ≥400
   responses.
+- **E2E, loading, font failure and polish (2026-12-29):** the Playwright suite moved into
+  `e2e/` with portable helpers (`e2e/e2e-lib.mjs`: auto static server for `dist/`, `E2E_URL`
+  override, local Edge/Chrome fallback, `e2e/artifacts/` output) and a new `e2e-extras.mjs`
+  suite; CI gained an `e2e` job with Chromium installation and artifact upload. `App.tsx`
+  now lazy-imports `src/lib/data.ts` (async `data-*.js` chunk) behind a localized loading
+  shell; `commonsUrl` moved to `src/lib/links.ts`. New modules `src/lib/fontStatus.ts`
+  (per-tier webfont state, error placeholders, forced-retry `FontFace`) and
+  `src/lib/urlState.ts` (share URL parse/build) back the font-failure alert/placeholders and
+  shareable URL state; copy-link, print/save-PDF and print stylesheet, skip link, focus
+  styles and live regions were added. The language toggle labels are now always native
+  `中文` / `English` in both UI languages, with `lang` attributes. Shuowen gloss/label
+  integration was evaluated and deferred (`docs/shuowen-glosses-evaluation.md`); no upstream
+  Shuowen data is bundled.
+- **Checks run (2026-12-29, after E2E/CI and polish):** `npm test` — 37/37 Vitest tests (25
+  engine/data + 7 i18n + 5 polish); `npm run build` — `dist/index.html` 0.81 KB (gzip
+  0.56 KB), CSS 35.07 KB (gzip 7.65 KB), main JS 291.78 KB (gzip 91.44 KB), async data chunk
+  4,401.17 KB (gzip 825.68 KB); `npm run test:e2e` — 363/363 assertions, with 0 console
+  errors, page errors, failed requests or HTTP ≥400 responses, including both UI languages,
+  mobile/sub-path, share URL/reload/malformed fallback, copy-link/print, accessibility, and
+  simulated webfont failure/retry/recovery. CI runs the verify/test/build job plus the
+  Playwright E2E job on pushes and pull requests; the earlier 132/132 (with cache) and
+  92/92 (without) `data:verify` results are unchanged.
 - **Resolved during implementation:** compatibility normalisation is an explicit `compat`
   layer; the reverse index is built from `identities[].modern`; phrase candidates inherit
   token-level status; candidate code lines include code points to separate visually
@@ -251,7 +305,11 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   input and the UI began recommending Traditional; Simplified input still goes through the
   same OpenCC candidate chain. Later on 2026-12-26 the bilingual Chinese-default / English
   toggle was added (`zh-Hant` default, English persisted across reloads, localized
-  inspector and provenance presentation, example texts kept Chinese).
+  inspector and provenance presentation, example texts kept Chinese). On 2026-12-29 the
+  toggle was changed to native `中文` / `English` labels in both modes, E2E was added to the
+  repo and CI, the JSON tables were split into an async chunk, webfont failures became
+  explicit with retry, share/print/a11y polish landed, and Shuowen glosses/正篆/重文 were
+  evaluated and deferred pending an authoritative identity mapping.
 
 ## 9. Primary references
 
@@ -265,5 +323,5 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
 - 漢典 (zdic.net): https://www.zdic.net/ (terms: https://www.zdic.net/terms/)
 - 漢典 小篆 mirror: https://github.com/changweihua/hanzi-glyphs-svg
 - Official SIL OFL 1.1: https://openfontlicense.org/documents/OFL.txt
-- Shuowen text data: https://github.com/shuowenjiezi/shuowen
+- Shuowen text data (evaluated 2026-12-29, deferred): https://github.com/shuowenjiezi/shuowen — see `docs/shuowen-glosses-evaluation.md`
 - Unicode licence: https://www.unicode.org/license.txt

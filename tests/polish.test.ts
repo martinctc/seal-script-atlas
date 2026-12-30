@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import manifest from "../src/data/font-chunks.json";
 import {
   ensureTierFont,
   getFontStatus,
+  getGlyphFontState,
   resetFontStatus,
   subscribeFontStatus,
 } from "../src/lib/fontStatus";
 import { buildShareQuery, parseShareState } from "../src/lib/urlState";
+
+const LXGW_CHAR = String.fromCodePoint(0x3d003);
+const REVIEWED_CHAR = String.fromCodePoint(0x3d001);
+const PROVISIONAL_CHAR = String.fromCodePoint(0x3d121);
 
 afterEach(() => {
   resetFontStatus();
@@ -81,16 +87,17 @@ describe("webfont failure tracking", () => {
     const unsubscribe = subscribeFontStatus(listener);
 
     expect(getFontStatus().lxgw).toBe("idle");
-    ensureTierFont("lxgw");
+    ensureTierFont("lxgw", { chars: LXGW_CHAR });
     expect(getFontStatus().lxgw).toBe("loading");
-    expect(load).toHaveBeenCalledWith('16px "Seal Atlas LXGW"', "篆");
+    expect(load).toHaveBeenCalledWith('16px "Seal Atlas LXGW"', LXGW_CHAR);
     expect(listener).toHaveBeenCalled();
 
     resolveLoad([{ status: "loaded" }]);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getFontStatus().lxgw).toBe("loaded");
-    // Loaded tiers are not requested again.
-    ensureTierFont("lxgw");
+    expect(getGlyphFontState("lxgw", LXGW_CHAR)).toBe("loaded");
+    // Loaded chunks are not requested again.
+    ensureTierFont("lxgw", { chars: LXGW_CHAR });
     expect(load).toHaveBeenCalledTimes(1);
     unsubscribe();
   });
@@ -106,12 +113,13 @@ describe("webfont failure tracking", () => {
     );
     vi.stubGlobal("document", { fonts: { load } });
 
-    ensureTierFont("reviewed");
+    ensureTierFont("reviewed", { chars: REVIEWED_CHAR });
     rejectLoad(new Error("network down"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getFontStatus().reviewed).toBe("error");
+    expect(getGlyphFontState("reviewed", REVIEWED_CHAR)).toBe("error");
 
-    ensureTierFont("reviewed");
+    ensureTierFont("reviewed", { chars: REVIEWED_CHAR });
     expect(load).toHaveBeenCalledTimes(1);
     ensureTierFont("reviewed", { force: true });
     expect(load).toHaveBeenCalledTimes(2);
@@ -126,8 +134,94 @@ describe("webfont failure tracking", () => {
     resetFontStatus();
     const load = vi.fn(() => Promise.resolve([]));
     vi.stubGlobal("document", { fonts: { load } });
-    ensureTierFont("provisional");
+    ensureTierFont("provisional", { chars: PROVISIONAL_CHAR });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(getFontStatus().provisional).toBe("error");
+    expect(getGlyphFontState("provisional", PROVISIONAL_CHAR)).toBe("error");
+  });
+
+  it("loads only requested chunks and isolates per-chunk failures", async () => {
+    resetFontStatus();
+    const tier = manifest.tiers.provisional;
+    const parseRange = (text: string) => {
+      const token = text.split(",")[0].replace(/^U\+/i, "");
+      const [start] = token.split("-");
+      return Number.parseInt(start, 16);
+    };
+    const first = String.fromCodePoint(parseRange(tier.chunks[0].unicodeRange));
+    const secondChunk = tier.chunks[1];
+    const second = String.fromCodePoint(parseRange(secondChunk.unicodeRange));
+    const resolvers = new Map<string, Array<(faces: Array<{ status: string }>) => void>>();
+    const rejectors = new Map<string, Array<(error: Error) => void>>();
+    const load = vi.fn(
+      (_spec: string, text: string) =>
+        new Promise<Array<{ status: string }>>((resolve, reject) => {
+          const list = resolvers.get(text) ?? [];
+          list.push(resolve);
+          resolvers.set(text, list);
+          const rejects = rejectors.get(text) ?? [];
+          rejects.push(reject);
+          rejectors.set(text, rejects);
+        }),
+    );
+    vi.stubGlobal("document", { fonts: { load } });
+
+    ensureTierFont("provisional", { chars: [first, second] });
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(getGlyphFontState("provisional", first)).toBe("loading");
+    expect(getGlyphFontState("provisional", second)).toBe("loading");
+
+    const firstReject = rejectors.get(first)?.[0];
+    const secondResolve = resolvers.get(second)?.[0];
+    expect(firstReject).toBeDefined();
+    expect(secondResolve).toBeDefined();
+    firstReject!(new Error("chunk failed"));
+    secondResolve!([{ status: "loaded" }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(getGlyphFontState("provisional", first)).toBe("error");
+    expect(getGlyphFontState("provisional", second)).toBe("loaded");
+    expect(getFontStatus().provisional).toBe("error");
+  });
+
+  it("retries failed chunks with fresh cache-busting FontFace objects", async () => {
+    resetFontStatus();
+    const instances: FakeFontFace[] = [];
+    class FakeFontFace {
+      status = "unloaded";
+      constructor(
+        public family: string,
+        public source: string,
+        public descriptors: Record<string, string>,
+      ) {
+        instances.push(this);
+      }
+      load() {
+        this.status = "loaded";
+        return Promise.resolve(this);
+      }
+    }
+    const load = vi.fn(() => Promise.reject(new Error("broken CSS face")));
+    const add = vi.fn();
+    vi.stubGlobal("FontFace", FakeFontFace);
+    vi.stubGlobal("document", {
+      baseURI: "https://example.test/atlas/",
+      fonts: { load, add },
+    });
+
+    ensureTierFont("reviewed", { chars: REVIEWED_CHAR });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(getFontStatus().reviewed).toBe("error");
+
+    ensureTierFont("reviewed", { force: true });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].family).toBe("Seal Atlas Reviewed");
+    expect(instances[0].source).toMatch(/seal-atlas-reviewed(?:\.part-\d+)?\.woff2/);
+    expect(instances[0].source).toContain("retry=");
+    expect(instances[0].descriptors.unicodeRange).toContain("U+");
+    expect(getFontStatus().reviewed).toBe("loaded");
+    expect(getGlyphFontState("reviewed", REVIEWED_CHAR)).toBe("loaded");
   });
 });

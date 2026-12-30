@@ -85,10 +85,27 @@ function AtlasApp({ data }: { data: AtlasData }) {
   );
 
   useEffect(() => {
-    for (const tier of TIER_ORDER) {
-      if (tier !== "none" && result.summary.tiers[tier] > 0) ensureTierFont(tier);
+    const charsByTier = new Map<Exclude<GlyphTier, "none">, Set<string>>();
+    for (const token of result.tokens) {
+      if (token.kind !== "text") continue;
+      for (const cell of token.cells) {
+        const primary = cell.identities[0];
+        if (!primary) continue;
+        const tier = primary.glyph.tier;
+        if (tier === "none") continue;
+        if ((tier === "provisional" || tier === "zdic") && !showProvisional) continue;
+        let chars = charsByTier.get(tier);
+        if (!chars) {
+          chars = new Set<string>();
+          charsByTier.set(tier, chars);
+        }
+        chars.add(primary.char);
+      }
     }
-  }, [result]);
+    for (const [tier, chars] of charsByTier) {
+      ensureTierFont(tier, { chars });
+    }
+  }, [result, showProvisional]);
 
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[lang];

@@ -12,9 +12,13 @@ Inputs are pinned snapshots in .cache/seal-research (or $SEAL_RESEARCH_DIR):
 Outputs:
   src/data/seal-data.json                 identities, dictionaries, metadata
   src/data/glyphs.json                    glyph tier + per-glyph provenance
+  src/data/font-chunks.json               unicode-range chunk manifest
+  src/font-faces.css                      generated @font-face rules
   public/fonts/lxgw-seal-web.woff2        Seal-block subset of LXGW Seal
-  public/fonts/seal-atlas-reviewed.woff2  Kaiyuan approved traces
-  public/fonts/seal-atlas-provisional.woff2  Kaiyuan aligned/manual traces
+  public/fonts/seal-atlas-reviewed.woff2  Kaiyuan approved starter chunk
+  public/fonts/seal-atlas-reviewed.part-*.woff2  Kaiyuan approved chunks
+  public/fonts/seal-atlas-provisional.woff2  Kaiyuan aligned/manual starter chunk
+  public/fonts/seal-atlas-provisional.part-*.woff2  Kaiyuan provisional chunks
   public/fonts/seal-atlas-zdic.woff2      漢典 (CC0) unverified gap fills
   public/licenses/*                       third-party licence texts
 
@@ -24,6 +28,7 @@ addendum, and the 漢典 CC0 notice.
 """
 from __future__ import annotations
 
+import calendar
 import collections
 import csv
 import hashlib
@@ -49,12 +54,23 @@ DATA_OUT = ROOT / "src" / "data"
 FONT_OUT = ROOT / "public" / "fonts"
 LICENSE_OUT = ROOT / "public" / "licenses"
 TEMPLATE_DIR = ROOT / "scripts" / "templates"
+PRESETS_FILE = ROOT / "src" / "lib" / "presets.ts"
+FONT_CHUNKS_OUT = DATA_OUT / "font-chunks.json"
+FONT_FACES_OUT = ROOT / "src" / "font-faces.css"
 ZDIC_MANIFEST = ROOT / "scripts" / "zdic-fills.json"
 
 SEAL_MIN = 0x3D000
 SEAL_MAX = 0x3FC3F
 UPM = 1000
 BUILD_DATE = "2026-12-25"
+FONT_CHUNK_SIZE = 128
+STARTER_REFERENT_LIMIT = 128
+TIER_FAMILIES = {
+    "lxgw": "Seal Atlas LXGW",
+    "reviewed": "Seal Atlas Reviewed",
+    "provisional": "Seal Atlas Provisional",
+    "zdic": "Seal Atlas Zdic",
+}
 
 PINNED = {
     "unicode_seal_sources": "https://www.unicode.org/Public/18.0.0/ucd/SealSources.txt",
@@ -439,7 +455,8 @@ def build_data():
     print("ccz titles:", len(titles))
     print("dict sizes:", {k: len(v) for k, v in (("stPhrases", st_phrases_out), ("stChars", st_chars_out), ("sealVariants", seal_variants_out))})
     print("max phrase len:", max_phrase_len)
-    return set(approved_cps), glyph_rows, lxgw_cps, zdic["fills"]
+    modern_by_cp = {cp_hex_key: identity["modern"] for cp_hex_key, identity in zip(sorted(seal_props), identities)}
+    return set(approved_cps), glyph_rows, lxgw_cps, zdic["fills"], modern_by_cp
 
 
 # --------------------------------------------------------------------------
@@ -548,10 +565,154 @@ def make_font(
         achVendID="SEAL",
     )
     fb.setupPost()
+    # Fixed head timestamps (fontTools uses seconds since 1904-01-01) so
+    # repeated builds are byte-for-byte reproducible.
+    fixed_timestamp = calendar.timegm((2026, 12, 25, 0, 0, 0)) + 0x7C259DC0
+    fb.font["head"].created = fixed_timestamp
+    fb.font["head"].modified = fixed_timestamp
     out_file.parent.mkdir(parents=True, exist_ok=True)
     print(f"  {out_file.name}: compressing WOFF2 ...", flush=True)
     save_woff2(fb.font, out_file, int(os.environ.get("SEAL_BROTLI_QUALITY", "9")))
     print(f"font {out_file.name}: {len(cps)} glyphs, {out_file.stat().st_size / 1024:.0f} KiB", flush=True)
+
+
+def load_preset_chars() -> set[str]:
+    """Every character appearing in the bundled example texts in presets.ts."""
+    text = PRESETS_FILE.read_text(encoding="utf-8")
+    chars: set[str] = set()
+    for match in re.finditer(r'text:\s*("(?:[^"\\]|\\.)*")', text):
+        chars.update(json.loads(match.group(1)))
+    if not chars:
+        sys.exit(f"No preset texts found in {PRESETS_FILE}")
+    return chars
+
+
+def compute_frequency_weights(modern_values) -> collections.Counter:
+    """Deterministic frequency proxy derived only from the pinned OpenCC tables.
+
+    This is not a corpus frequency list: it ranks modern referents by how often
+    they appear as keys/candidates in the bundled OpenCC dictionaries, with
+    higher weight for single-character mappings. The starter chunk keeps common
+    referents together so typical short inputs fetch one small font file.
+    """
+    base = CACHE / "OpenCC" / "data" / "dictionary"
+    weights: collections.Counter = collections.Counter()
+
+    for key, candidates in read_dict(base / "STPhrases.txt").items():
+        for ch in key:
+            weights[ch] += 1
+        for candidate in candidates:
+            if len(candidate) == len(key):
+                for ch in candidate:
+                    weights[ch] += 1
+
+    for key, candidates in read_dict(base / "STCharacters.txt").items():
+        for ch in key:
+            weights[ch] += 10
+        for candidate in candidates:
+            for ch in candidate:
+                weights[ch] += 10
+
+    for candidates in read_dict(base / "SealVariants.txt").values():
+        for candidate in candidates:
+            for ch in candidate:
+                weights[ch] += 2
+
+    for modern in modern_values:
+        weights[modern] += 1
+    return weights
+
+
+def partition_chunks(
+    cps: list[str],
+    modern_by_cp: dict[str, str],
+    weights: collections.Counter,
+    preset_chars: set[str],
+) -> list[list[str]]:
+    """Starter chunk + sorted 128-glyph remainder chunks.
+
+    The starter chunk contains every glyph whose modern referent appears in a
+    bundled preset, plus those for the tier's top 128 modern referents by the
+    deterministic OpenCC-derived score. Ties break by code point.
+    """
+    tier_cps = sorted(cps)
+    moderns = sorted({modern_by_cp[cp] for cp in tier_cps})
+    top_referents = set(
+        sorted(moderns, key=lambda modern: (-weights.get(modern, 0), ord(modern), modern))[
+            :STARTER_REFERENT_LIMIT
+        ]
+    )
+    starter = [
+        cp
+        for cp in tier_cps
+        if modern_by_cp[cp] in preset_chars or modern_by_cp[cp] in top_referents
+    ]
+    starter_set = set(starter)
+    remainder = [cp for cp in tier_cps if cp not in starter_set]
+    chunks = [starter] if starter else []
+    chunks.extend(
+        remainder[i : i + FONT_CHUNK_SIZE] for i in range(0, len(remainder), FONT_CHUNK_SIZE)
+    )
+    return chunks
+
+
+def css_unicode_range(cps) -> str:
+    """Format sorted/unsorted code point hex strings as a CSS unicode-range."""
+    values = sorted(int(cp, 16) for cp in cps)
+    if not values:
+        sys.exit("Cannot emit a font chunk with no code points")
+
+    parts: list[str] = []
+    start = previous = values[0]
+    for value in values[1:]:
+        if value == previous + 1:
+            previous = value
+            continue
+        parts.append(f"U+{start:05X}" if start == previous else f"U+{start:05X}-{previous:05X}")
+        start = previous = value
+    parts.append(f"U+{start:05X}" if start == previous else f"U+{start:05X}-{previous:05X}")
+    return ", ".join(parts)
+
+
+def write_font_manifest(tier_chunks: dict[str, list[dict]]):
+    """Write the runtime chunk manifest and generated @font-face stylesheet."""
+    manifest = {
+        "version": 1,
+        "chunkSize": FONT_CHUNK_SIZE,
+        "tiers": {},
+    }
+    css: list[str] = [
+        "/* Generated by scripts/build_assets.py. Do not edit by hand. */",
+    ]
+    for tier in ("lxgw", "reviewed", "provisional", "zdic"):
+        chunks = tier_chunks[tier]
+        family = TIER_FAMILIES[tier]
+        entries = []
+        for chunk in chunks:
+            range_text = css_unicode_range(chunk["cps"])
+            entries.append(
+                {
+                    "file": chunk["file"],
+                    "unicodeRange": range_text,
+                    "glyphCount": len(chunk["cps"]),
+                }
+            )
+            css.extend(
+                [
+                    "@font-face {",
+                    f'  font-family: "{family}";',
+                    f'  src: url("/fonts/{chunk["file"]}") format("woff2");',
+                    "  font-weight: 400;",
+                    "  font-style: normal;",
+                    "  font-display: block;",
+                    f"  unicode-range: {range_text};",
+                    "}",
+                ]
+            )
+        manifest["tiers"][tier] = {"family": family, "chunks": entries}
+    FONT_CHUNKS_OUT.parent.mkdir(parents=True, exist_ok=True)
+    FONT_CHUNKS_OUT.write_text(lean(manifest) + "\n", encoding="utf-8")
+    FONT_FACES_OUT.write_text("\n".join(css) + "\n", encoding="utf-8", newline="\n")
 
 
 def build_lxgw_subset(lxgw_cps: set[str]):
@@ -573,6 +734,7 @@ def build_lxgw_subset(lxgw_cps: set[str]):
     out.parent.mkdir(parents=True, exist_ok=True)
     subset.save_font(font, str(out), options)
     print(f"font {out.name}: {len(lxgw_cps)} glyphs, {out.stat().st_size / 1024:.0f} KiB")
+    return [{"file": out.name, "cps": sorted(lxgw_cps)}]
 
 
 def _glyph_chunk(cps: list[str]) -> list[tuple[str, object]]:
@@ -580,12 +742,23 @@ def _glyph_chunk(cps: list[str]) -> list[tuple[str, object]]:
     return [(cp, glyph_from_svg(src_dir / f"u{cp}.svg")) for cp in cps]
 
 
-def build_kaiyuan_fonts(glyph_rows: dict[str, dict[str, str]]):
+def build_kaiyuan_fonts(
+    glyph_rows: dict[str, dict[str, str]],
+    modern_by_cp: dict[str, str],
+    weights: collections.Counter,
+    preset_chars: set[str],
+):
     lxgw_cps = load_lxgw_cps()
     reviewed = {cp: row for cp, row in glyph_rows.items() if row["status"] == "approved" and cp not in lxgw_cps}
     provisional = {cp: row for cp, row in glyph_rows.items() if row["status"] in ("aligned", "manual") and cp not in lxgw_cps}
 
-    def build(group: dict[str, dict[str, str]], out_name: str, family: str, label: str):
+    def build(
+        group: dict[str, dict[str, str]],
+        base_name: str,
+        stem: str,
+        family: str,
+        label: str,
+    ):
         cps = sorted(group)
         workers = max(1, min(8, os.cpu_count() or 1))
         glyphs: dict[str, object] = {}
@@ -603,18 +776,42 @@ def build_kaiyuan_fonts(glyph_rows: dict[str, dict[str, str]]):
                         glyphs[cp] = glyph
                     done += len(result)
                     if done % 1024 < chunk_size or done == len(cps):
-                        print(f"  {out_name}: converted {done}/{len(cps)} SVG traces", flush=True)
-        print(f"  {out_name}: building font tables ({len(glyphs)} glyphs)", flush=True)
-        make_font(
-            glyphs,
-            FONT_OUT / out_name,
-            family,
-            "Copyright (c) 2026 Kaiyuan Small Seal Font Contributors (https://github.com/frankslin/kaiyuan-small-seal-font). Derived web font generated by Seal Atlas.",
-            f"{label} glyphs traced from public-domain Chen Changzhi (陳昌治) woodblock scans of 說文解字. Licensed under the SIL Open Font License, Version 1.1.",
-        )
+                        print(f"  {base_name}: converted {done}/{len(cps)} SVG traces", flush=True)
 
-    build(reviewed, "seal-atlas-reviewed.woff2", "Seal Atlas Reviewed", "Manually approved")
-    build(provisional, "seal-atlas-provisional.woff2", "Seal Atlas Provisional", "Auto-aligned, not manually approved")
+        parts = partition_chunks(cps, modern_by_cp, weights, preset_chars)
+        records = []
+        for index, part in enumerate(parts):
+            out_name = base_name if index == 0 else f"{stem}.part-{index:03d}.woff2"
+            print(
+                f"  {out_name}: building font tables ({len(part)} glyphs, part {index + 1}/{len(parts)})",
+                flush=True,
+            )
+            make_font(
+                {cp: glyphs[cp] for cp in part},
+                FONT_OUT / out_name,
+                family,
+                "Copyright (c) 2026 Kaiyuan Small Seal Font Contributors (https://github.com/frankslin/kaiyuan-small-seal-font). Derived web font generated by Seal Atlas.",
+                f"{label} glyphs traced from public-domain Chen Changzhi (陳昌治) woodblock scans of 說文解字. Licensed under the SIL Open Font License, Version 1.1.",
+            )
+            records.append({"file": out_name, "cps": part})
+        return records
+
+    return {
+        "reviewed": build(
+            reviewed,
+            "seal-atlas-reviewed.woff2",
+            "seal-atlas-reviewed",
+            "Seal Atlas Reviewed",
+            "Manually approved",
+        ),
+        "provisional": build(
+            provisional,
+            "seal-atlas-provisional.woff2",
+            "seal-atlas-provisional",
+            "Seal Atlas Provisional",
+            "Auto-aligned, not manually approved",
+        ),
+    }
 
 
 def glyph_from_zdic_svg(svg_file: Path):
@@ -648,6 +845,7 @@ def build_zdic_font(fills: dict[str, str]):
         "Unverified 漢典 (zdic.net) gap-fill glyphs, dedicated to the public domain under CC0 1.0.",
         license_info_url="https://creativecommons.org/publicdomain/zero/1.0/",
     )
+    return [{"file": "seal-atlas-zdic.woff2", "cps": sorted(fills)}]
 
 
 # --------------------------------------------------------------------------
@@ -706,13 +904,25 @@ def main():
     if not CACHE.exists():
         sys.exit(f"Missing source cache at {CACHE}. Run `npm run data:fetch` first.")
     DATA_OUT.mkdir(parents=True, exist_ok=True)
-    approved, glyph_rows, lxgw_cps, zdic_fills = build_data()
+    approved, glyph_rows, lxgw_cps, zdic_fills, modern_by_cp = build_data()
     print("approved rows:", len(approved))
     if "--data-only" in sys.argv:
         return
-    build_lxgw_subset(lxgw_cps)
-    build_kaiyuan_fonts(glyph_rows)
-    build_zdic_font(zdic_fills)
+
+    # Remove previously generated chunk files so a changed partition cannot
+    # leave stale WOFF2 assets referenced by neither CSS nor manifest.
+    for stale in list(FONT_OUT.glob("seal-atlas-reviewed*.woff2")) + list(
+        FONT_OUT.glob("seal-atlas-provisional*.woff2")
+    ):
+        stale.unlink()
+
+    weights = compute_frequency_weights(modern_by_cp.values())
+    preset_chars = load_preset_chars()
+    tier_chunks: dict[str, list[dict]] = {}
+    tier_chunks["lxgw"] = build_lxgw_subset(lxgw_cps)
+    tier_chunks.update(build_kaiyuan_fonts(glyph_rows, modern_by_cp, weights, preset_chars))
+    tier_chunks["zdic"] = build_zdic_font(zdic_fills)
+    write_font_manifest(tier_chunks)
     copy_licenses()
     for f in sorted(FONT_OUT.glob("*.woff2")):
         print(f.name, f.stat().st_size, sha256_file(f)[:16])

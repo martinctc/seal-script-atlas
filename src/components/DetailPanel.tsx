@@ -24,6 +24,7 @@ import {
 import { SOURCE_ORDER, formatRadical, truncateMiddle } from "../lib/labels";
 import type {
   CandidateResolution,
+  GlyphTier,
   ResolutionResult,
   RawSealData,
   ResolvedCell,
@@ -388,9 +389,24 @@ export function DetailPanel({
 
   useEffect(() => {
     if (!cell) return;
-    for (const identity of cell.identities) ensureTierFont(identity.glyph.tier);
-    for (const alt of cell.alternatives) ensureTierFont(alt.identity.glyph.tier);
-  }, [cell]);
+    const charsByTier = new Map<Exclude<GlyphTier, "none">, Set<string>>();
+    const addIdentity = (identity: ResolvedIdentity) => {
+      const tier = identity.glyph.tier;
+      if (tier === "none") return;
+      if ((tier === "provisional" || tier === "zdic") && !showProvisional) return;
+      let chars = charsByTier.get(tier);
+      if (!chars) {
+        chars = new Set<string>();
+        charsByTier.set(tier, chars);
+      }
+      chars.add(identity.char);
+    };
+    for (const identity of cell.identities) addIdentity(identity);
+    for (const alt of cell.alternatives) addIdentity(alt.identity);
+    for (const [tier, chars] of charsByTier) {
+      ensureTierFont(tier, { chars });
+    }
+  }, [cell, showProvisional]);
 
   if (!cell || !token) {
     return (

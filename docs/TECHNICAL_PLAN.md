@@ -4,9 +4,11 @@ Status: written before implementation, 2026-12-24. This plan is intentionally sh
 implementation and its README carry the detail. Paths, counts and status names below were
 reconciled with the delivered build on 2026-12-24, again on 2026-12-25 after the 漢典 gap-fill
 tier and the Kaiyuan licence remediation were added, on 2026-12-26 after the bundled examples
-moved to Traditional input and the bilingual UI toggle was added, and on 2026-12-29 after
+moved to Traditional input and the bilingual UI toggle was added, on 2026-12-29 after
 native toggle labels, E2E/CI, lazy data loading, webfont failure handling, share/print/a11y
-polish and the Shuowen gloss evaluation were completed; the “as built” summary is in §8.
+polish and the Shuowen gloss evaluation were completed, and on 2026-12-30 after unicode-range
+font chunking, the payload budget check and the additional Shuowen `seal_character` findings;
+the “as built” summary is in §8.
 
 ## 1. Scope and non-goals
 
@@ -48,7 +50,7 @@ layouts — can attach at the right layer without changing the mapping tables.
 | [UAX #60](https://www.unicode.org/reports/tr60/tr60-3.html) | Unicode 18.0.0 | Unicode Terms of Use (reference only) | Meaning and status of `kSEAL_*` properties; confirms source properties are normative, others provisional |
 | [Unicode 18.0 code charts / core spec](https://www.unicode.org/versions/Unicode18.0.0/) | 2026-09-16 | Unicode Terms of Use (reference only) | Block definition U+3D000..U+3FC3F; block and script name are `Seal`, displayed as Small Seal |
 | [OpenCC](https://github.com/BYVoid/OpenCC) dictionaries `STPhrases.txt`, `STCharacters.txt`, `SealVariants.txt`, `SealCharacters.txt`, `CJK_Compatibility_Ideographs.txt`, `@reverse-prefer` | pinned at `553a89715de7a5dabcd5706b8987179e7fe82eec` in `scripts/fetch_sources.mjs` / `scripts/build_assets.py` (post-1.4.2 snapshot adding Unicode 18.0 Seal data) | Apache-2.0 | Simplified→Traditional candidates (49,312 phrases, 4,013 characters), variant transcription (1,080 entries), seal→modern reverse index, `@reverse-prefer` ranking (4 entries), compatibility normalisation (1,002 entries) |
-| [shuowenjiezi/shuowen](https://github.com/shuowenjiezi/shuowen) | evaluated at `6553a350763ce4feca2c5d1cc2cad7e594dc2975`; not fetched or bundled | Apache-2.0 | **Deferred.** Candidate source for glosses and 正篆/重文 labels, but `seal_character` is not a Unicode Seal code point and head/index matching covers only 8,652/9,775 of 11,328 identities with multi-identity ambiguity; see `docs/shuowen-glosses-evaluation.md` |
+| [shuowenjiezi/shuowen](https://github.com/shuowenjiezi/shuowen) | evaluated at `6553a350763ce4feca2c5d1cc2cad7e594dc2975`; not fetched or bundled | Apache-2.0 | **Deferred.** Candidate source for glosses and 正篆/重文 labels, but `seal_character` is not a Unicode Seal code point (it forms a synthetic CJK sequence with duplicate values and gaps) and head/index matching covers only 8,652/9,775 of 11,328 identities with multi-identity ambiguity; see `docs/shuowen-glosses-evaluation.md` |
 | [Kaiyuan Small Seal Font](https://github.com/frankslin/kaiyuan-small-seal-font) `glyphs/*.svg`, `data/approved.csv`, `data/provenance/glyphs.csv` | pinned at `97433695858330ec9fdb7de9c4604da2f635eba6` in the fetch/build scripts | SIL OFL 1.1 per upstream statements; upstream `OFL.txt` is non-official and not shipped — we emit the official OFL 1.1 body + upstream copyright line + addendum | Scan-traced CCZ glyphs for two derived web fonts; provenance per code point (10,980 SVG traces used; 1,197 approved, 9,761 aligned, 22 manual) |
 | [LXGW Seal](https://github.com/lxgw/LxgwSeal) `TTF/LXGWSeal-Regular.ttf` | pinned at `2b1d01195168110b9a8f3a8abaff844ff22fa716` in the fetch/build scripts | SIL OFL 1.1, Reserved Font Names + web-subset permission | Preferred reviewed glyph for the 165 Seal code points present in the pinned font (subset WOFF2) |
 | [漢典 (zdic.net) 小篆 gap fills](https://github.com/changweihua/hanzi-glyphs-svg) via `changweihua/hanzi-glyphs-svg` seal layer (`glyphs/seal/index.csv`, `glyphs/provenance/seal.jsonl`, 151 pinned SVGs) | pinned at `0760adbb5ec94dca127dcffbdafcc94321e026dd` in `scripts/fetch_sources.mjs` and `scripts/zdic-fills.json` | CC0 1.0 for the 漢典 書法 works (mirror seal layer only; repository as a whole is not CC0) | Unverified lowest-tier gap fills for the 151 identities with no LXGW or Kaiyuan glyph; per-glyph `zdic` provenance; `seal-atlas-zdic.woff2` |
@@ -79,7 +81,8 @@ Investigated options:
 Consequences: code is MIT; the bundled data keeps the Unicode v3, Apache-2.0, OFL 1.1 and CC0
 notices in `THIRD_PARTY_NOTICES.md` and `public/licenses/`; the LXGW- and Kaiyuan-derived fonts
 remain under OFL 1.1, and the 漢典-derived font is CC0 1.0. All are distributed only as web
-assets (four WOFF2 files: 43.7 KB + 1.07 MB + 9.29 MB + 101 KB). Kaiyuan upstream's `OFL.txt`
+assets (88 WOFF2 chunks across four family aliases: LXGW 43,728 B; reviewed 10 chunks
+1,107,652 B; provisional 76 chunks 9,684,620 B; 漢典 101,020 B). Kaiyuan upstream's `OFL.txt`
 is non-official, so the build emits `Kaiyuan-OFL.txt` from the official SIL OFL 1.1 template
 (pinned by SHA-256), the upstream copyright line and a Seal Atlas addendum; see
 `THIRD_PARTY_NOTICES.md` §4. Kaiyuan is pre-release, so every non-approved glyph is marked
@@ -128,11 +131,14 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
 
 - **Stack:** Vite 8 + React 19 + TypeScript 7, static build (`base: "./"` for sub-path
   hosting), no backend. Pure lookup engine in `src/lib/engine.ts`, generated data in
-  `src/data/`, four WOFF2 fonts in `public/fonts/` (requested per tier when that tier appears
-  in the result or inspector; the 漢典 subset is loaded only when a `zdic` glyph is shown).
-  The bulky JSON tables are an async Vite chunk (`src/lib/data.ts` imported dynamically from
-  the `App` shell), so the interface chrome paints before the tables parse; a localized
-  loading shell provides a reload action if the chunk fails.
+  `src/data/`, derived WOFF2 font chunks in `public/fonts/` (reviewed and provisional tiers
+  split into CSS `unicode-range` chunks with a deterministic starter chunk, `lxgw` and `zdic`
+  single files; chunks are requested only when rendered glyphs need them, so the 漢典 subset
+  is loaded only when a `zdic` glyph is shown). `scripts/build_assets.py` writes
+  `src/data/font-chunks.json` and generated `src/font-faces.css` (imported by
+  `src/styles.css`). The bulky JSON tables are an async Vite chunk (`src/lib/data.ts`
+  imported dynamically from the `App` shell), so the interface chrome paints before the
+  tables parse; a localized loading shell provides a reload action if the chunk fails.
 - **Screen:** input textarea with three Traditional Chinese examples (`千字文 · 開篇`,
   `歧義與缺字`, `說文解字 · 序`) and input copy recommending Traditional while explaining
   that Simplified input is converted through OpenCC's phrase-aware candidates first; output
@@ -154,13 +160,16 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   interactive controls. A skip link targets the main workspace, global `:focus-visible`
   outlines and `aria-live` summary/status regions are present, and reduced-motion preferences
   are respected.
-- **Webfont failure handling (added 2026-12-29):** `src/lib/fontStatus.ts` tracks per-tier
-  webfont state via the CSS Font Loading API. A failed tier displays a localized alert with a
-  retry button and replaces affected glyphs with tier-letter placeholders (`L`/`R`/`P`/`Z`)
-  carrying localized aria/title/sr text; no system-font lookalike is substituted. Because a
-  failed CSS-connected `FontFace` is terminal, Retry registers a fresh `FontFace` with a
-  cache-busting `?retry=<timestamp>` URL and only clears placeholders if loading genuinely
-  succeeds.
+- **Webfont failure handling (added 2026-12-29; chunk-aware 2026-12-30):**
+  `src/lib/fontStatus.ts` tracks per-chunk webfont state via the CSS Font Loading API using
+  `src/data/font-chunks.json`, aggregating a per-tier status for the alert. A failed chunk
+  replaces only glyphs in that chunk with tier-letter placeholders (`L`/`R`/`P`/`Z`) carrying
+  localized aria/title/sr text, and a localized alert with a retry button names the failed
+  tier(s); no system-font lookalike is substituted. Because a failed CSS-connected `FontFace`
+  is terminal, Retry registers one fresh `FontFace` per failed chunk with a cache-busting
+  `?retry=<timestamp>` URL and the chunk's `unicodeRange`, and only clears placeholders if
+  loading genuinely succeeds. The default landing payload is guarded by
+  `npm run payload:check` (see §8).
 - **Bilingual UI (added 2026-12-26; native labels 2026-12-29):** the header carries a
   segmented language toggle that always shows the native labels `中文` / `English` (with
   `lang="zh-Hant"` / `lang="en"` on the buttons) in both UI languages; only the group label
@@ -209,11 +218,13 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   “preferred for this transcription” and avoids asserting 正篆 status. The Apache-2.0
   `shuowenjiezi/shuowen` dataset was evaluated at commit
   `6553a350763ce4feca2c5d1cc2cad7e594dc2975` on 2026-12-29: all 9,833 entries have
-  explanations, but `seal_character` is not a Unicode Seal code point (0/9,833 match) and
-  `wordhead`/`indexes` matching covers only 8,652 / 9,775 of 11,328 identities (head /
-  head-or-index), with 13 multi-identity referents matching multiple entries and 11 matching
-  none. Integration is deferred until an authoritative deterministic identity mapping and
-  variant mapping exist; see `docs/shuowen-glosses-evaluation.md`.
+  explanations, but `seal_character` is not a Unicode Seal code point (0/9,833 match; further
+  probing on 2026-12-30 found it is a synthetic CJK sequence with 11,086 entry/variant rows,
+  11,082 unique values, 4 duplicate values, 35 gaps and order divergence from Unicode
+  identities) and `wordhead`/`indexes` matching covers only 8,652 / 9,775 of 11,328 identities
+  (head / head-or-index), with 13 multi-identity referents matching multiple entries and 11
+  matching none. Integration is deferred until an authoritative deterministic identity
+  mapping and variant mapping exist; see `docs/shuowen-glosses-evaluation.md`.
 - **Glyph review is incomplete.** Only 1,197 Kaiyuan traces are manually approved at the
   pinned commit (1,160 in the reviewed tier after LXGW precedence; 37 LXGW code points also
   have approved CCZ traces). 9,658 identities rely on provisional Kaiyuan traces, 151 on
@@ -233,29 +244,38 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   an optional follow-up and has not been done.
 - **Browser coverage and payload.** Unicode 18.0 Seal characters are not in system fonts;
   the app relies on bundled webfonts. Lookup tables are split into an async data chunk
-  (≈826 KB gzip) loaded after the shell paints, and fonts are requested per tier, but the
-  provisional font is 9.29 MB and is fetched whenever a provisional glyph is shown. Further
-  font subsetting/deferral is a possible future optimisation. In browsers supporting the CSS
-  Font Loading API and `FontFace`, failed webfont downloads are detected with explicit
-  placeholders and manual retry; environments without those APIs are treated as loaded and
-  rely on normal CSS font loading.
+  (≈826 KB gzip) loaded after the shell paints, and the reviewed/provisional tiers are split
+  into `unicode-range` chunks (starter + 128-glyph remainders) so only needed chunks load:
+  the default landing view makes 8 font requests / 884,428 B encoded bodies instead of the
+  pre-chunking 3 files / 10,407,496 B, and total first-load transfer falls from 15,138,209 B
+  to 5,679,945 B (local uncompressed server). The full font set is still 10.94 MB on disk and
+  the data chunk remains the largest cost; `npm run payload:check` enforces the default
+  budget in CI. In browsers supporting the CSS Font Loading API and `FontFace`, failed chunk
+  downloads are detected with explicit placeholders and manual per-chunk retry; environments
+  without those APIs are treated as loaded and rely on normal CSS font loading.
 
-## 8. As built (reconciled 2026-12-24; updated 2026-12-25, 2026-12-26 and 2026-12-29)
+## 8. As built (reconciled 2026-12-24; updated 2026-12-25, 2026-12-26, 2026-12-29 and 2026-12-30)
 
 - **Scripts:** `scripts/fetch_sources.mjs` (pinned downloads via `fetch` + `tar`, `--force`,
-  `--only=` incl. `zdic`, `SEAL_RESEARCH_DIR`), `scripts/build_assets.py` (data + fonts +
-  licences; `--data-only`; parallel SVG conversion; Brotli quality 9 via
-  `SEAL_BROTLI_QUALITY`; 漢典 loader/font builder and `compose_kaiyuan_ofl()`),
-  `scripts/verify_data.mjs` (artifact invariants + optional upstream cross-checks incl. the
-  漢典 cache), `scripts/zdic-fills.json` (pinned 151 fills + metadata hashes),
-  `scripts/templates/` (`OFL-1.1.txt`, `Kaiyuan-OFL-note.txt`, `Zdic-CC0.txt`).
+  `--only=` incl. `zdic`, `SEAL_RESEARCH_DIR`), `scripts/build_assets.py` (data + font
+  chunking/unicode-range manifest + generated CSS + licences; `--data-only`; parallel SVG
+  conversion; Brotli quality 9 via `SEAL_BROTLI_QUALITY`; 漢典 loader/font builder and
+  `compose_kaiyuan_ofl()`), `scripts/verify_data.mjs` (artifact invariants + chunk
+  manifest/CSS/font checks + optional upstream cross-checks incl. the 漢典 cache),
+  `scripts/check_payload.mjs` (default first-load budget check), `scripts/zdic-fills.json`
+  (pinned 151 fills + metadata hashes), `scripts/templates/` (`OFL-1.1.txt`,
+  `Kaiyuan-OFL-note.txt`, `Zdic-CC0.txt`).
 - **Generated artifacts:** `src/data/seal-data.json` (2.66 MB: `meta`, 11,328 `identities`,
-  `sealVariants`, `stChars`, `stPhrases`, `prefer`, `compat`) and
-  `src/data/glyphs.json` (1.92 MB: tiers, CCZ provenance, `zdic` provenance, 8 Commons titles).
-  `public/fonts/lxgw-seal-web.woff2` 43,728 B, `seal-atlas-reviewed.woff2` 1,073,088 B,
-  `seal-atlas-provisional.woff2` 9,290,680 B, `seal-atlas-zdic.woff2` 101,020 B; five licence
-  texts in `public/licenses/` (incl. remediated `Kaiyuan-OFL.txt`, 6,500 B, and
-  `Zdic-CC0.txt`, 2,818 B).
+  `sealVariants`, `stChars`, `stPhrases`, `prefer`, `compat`),
+  `src/data/glyphs.json` (1.92 MB: tiers, CCZ provenance, `zdic` provenance, 8 Commons titles),
+  `src/data/font-chunks.json` (27,260 B manifest) and `src/font-faces.css` (38,649 B generated
+  `@font-face` range rules imported by `src/styles.css`). `public/fonts/` contains 88 WOFF2
+  files totalling 10,937,020 B: `lxgw-seal-web.woff2` (43,728 B, 1 chunk),
+  `seal-atlas-reviewed.woff2` + 9 parts (10 chunks, 1,107,652 B; starter 131 glyphs/109,908 B),
+  `seal-atlas-provisional.woff2` + 75 parts (76 chunks, 9,684,620 B; starter 150
+  glyphs/115,436 B) and `seal-atlas-zdic.woff2` (101,020 B, 1 chunk); five licence texts in
+  `public/licenses/` (incl. remediated `Kaiyuan-OFL.txt`, 6,500 B, and `Zdic-CC0.txt`,
+  2,818 B).
 - **Engine and UI:** `engine.ts` (`createSealIndex`, `resolveText`, `resolveIdentity`,
   `defaultCellKey`, `findCell`, code-point labels; five-tier counts; structured
   `reasonDetails` alongside the legacy English `reasons`), `i18n.ts` (zh/en metadata, copy,
@@ -296,6 +316,25 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   simulated webfont failure/retry/recovery. CI runs the verify/test/build job plus the
   Playwright E2E job on pushes and pull requests; the earlier 132/132 (with cache) and
   92/92 (without) `data:verify` results are unchanged.
+- **Unicode-range font chunking and payload budget (2026-12-30):** `build_assets.py` now
+  partitions reviewed/provisional glyphs deterministically into starter chunks (all glyphs
+  whose modern referent appears in the bundled presets + top 128 modern referents by the
+  OpenCC-derived deterministic score) and 128-glyph remainder chunks, removes stale chunk
+  files, writes `font-chunks.json` and generated `font-faces.css`, and leaves LXGW/漢典
+  single-file. `fontStatus.ts` became chunk-aware (per-chunk state/epoch, aggregate tier
+  status, fresh cache-busting `FontFace` retry with matching `unicodeRange`), `SealGlyph`
+  uses per-glyph state, and `App`/`DetailPanel` request only chunks covering rendered glyphs.
+  `verify_data.mjs` grew to 155 checks with cache (115 without) covering manifest/chunk/CSS
+  invariants. New `scripts/check_payload.mjs` (`npm run payload:check`) guards default
+  first-load totals (≤ 6.5 MiB), font transfer (≤ 1.5 MiB), font requests (≤ 16), largest
+  chunk (≤ 256 KiB), no default `zdic` fetch and lazy data-chunk loading; CI's E2E job runs it
+  after build. Measured default first load fell to 5,679,945 B total transfer / 5,676,345 B
+  encoded bodies with 8 font requests (884,428 B encoded bodies), down from 15,138,209 B and
+  10,407,496 B of fonts. Shuowen `seal_character` probing was extended with synthesis/order/
+  duplicate/gap evidence; integration remains deferred. Checks after the change: `data:verify`
+  155/155 with cache (115/115 without), `npm test` 39/39, `npm run build` (CSS 68.75 KB /
+  gzip 16.19 KB; main JS 321.40 KB / gzip 101.67 KB; lazy data 4,401.17 KB / gzip 825.68 KB),
+  `npm run payload:check` pass, `npm run test:e2e` 363/363.
 - **Resolved during implementation:** compatibility normalisation is an explicit `compat`
   layer; the reverse index is built from `identities[].modern`; phrase candidates inherit
   token-level status; candidate code lines include code points to separate visually

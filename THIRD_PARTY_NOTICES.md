@@ -96,11 +96,16 @@ their own licences (MIT, ISC, Apache-2.0, BSD) and are not redistributed in sour
 - Source: <https://github.com/frankslin/kaiyuan-small-seal-font> at commit
   `97433695858330ec9fdb7de9c4604da2f635eba6` (`glyphs/*.svg`, `data/approved.csv`,
   `data/provenance/glyphs.csv`, `OFL.txt`).
-- Derived assets:
-  - `public/fonts/seal-atlas-reviewed.woff2` (≈1.0 MB, 1,160 glyphs) — traces whose CCZ
-    provenance status is `approved`.
-  - `public/fonts/seal-atlas-provisional.woff2` (≈8.9 MB, 9,658 glyphs) — traces whose status
-    is `aligned` (9,636) or `manual` (22), excluding code points already covered by LXGW Seal.
+- Derived assets (each tier split into CSS `unicode-range` chunks; see
+  `src/data/font-chunks.json`):
+  - `public/fonts/seal-atlas-reviewed.woff2` (starter chunk, 131 glyphs, 109,908 B) plus
+    `public/fonts/seal-atlas-reviewed.part-001.woff2` … `part-009.woff2` (9 remainder chunks)
+    — 10 chunks totaling 1,107,652 B for the 1,160 glyphs whose CCZ provenance status is
+    `approved`.
+  - `public/fonts/seal-atlas-provisional.woff2` (starter chunk, 150 glyphs, 115,436 B) plus
+    `public/fonts/seal-atlas-provisional.part-001.woff2` … `part-075.woff2` (75 remainder
+    chunks) — 76 chunks totaling 9,684,620 B for the 9,658 glyphs whose status is `aligned`
+    (9,636) or `manual` (22), excluding code points already covered by LXGW Seal.
 - Copyright and licence header, as shipped in `public/licenses/Kaiyuan-OFL.txt`:
 
   > Copyright (c) 2026 Kaiyuan Small Seal Font Contributors
@@ -142,12 +147,15 @@ their own licences (MIT, ISC, Apache-2.0, BSD) and are not redistributed in sour
   script; Seal Atlas does not use upstream scripts. This ambiguity can only be fully removed
   upstream.
 - What was done: SVG outlines were converted to TrueType quadratic curves (max error 0.8
-  units), assembled into two new fonts with renamed families (`Seal Atlas Reviewed`,
-  `Seal Atlas Provisional`), and compressed to WOFF2. No upstream font binary is bundled.
-  CCZ scan provenance (status, sequence, page, side, kind, score, similarity, juan, Wikimedia
-  Commons title index) is carried into `src/data/glyphs.json`; the scans themselves are not
-  redistributed. Traces marked `aligned` or `manual` are labelled **provisional** in the UI
-  and data. The upstream copyright line is kept in the fonts' name tables.
+  units), partitioned deterministically into starter + 128-glyph remainder chunks, assembled
+  as two font families (`Seal Atlas Reviewed`, `Seal Atlas Provisional`) with renamed family
+  aliases, and compressed to WOFF2. No upstream font binary is bundled. CCZ scan provenance
+  (status, sequence, page, side, kind, score, similarity, juan, Wikimedia Commons title
+  index) is carried into `src/data/glyphs.json`; the scans themselves are not redistributed.
+  Traces marked `aligned` or `manual` are labelled **provisional** in the UI and data. The
+  upstream copyright line is kept in the fonts' name tables. The generated
+  `src/data/font-chunks.json` manifest and `src/font-faces.css` rules record each chunk's
+  file, CSS `unicode-range` and glyph count.
 
 ## 5. 漢典 (zdic.net) 小篆 gap fills via `changweihua/hanzi-glyphs-svg` — CC0 1.0
 
@@ -208,12 +216,17 @@ their own licences (MIT, ISC, Apache-2.0, BSD) and are not redistributed in sour
 
 ## 7. Fonts embedded in the web build
 
-The built site embeds only the four derived WOFF2 files listed above (under `dist/fonts/`):
+The built site embeds only the 88 derived WOFF2 chunks listed above (under `dist/fonts/`),
+covering four font families:
 
-- `lxgw-seal-web.woff2` (165 glyphs, ≈44 KB) — from LXGW Seal;
-- `seal-atlas-reviewed.woff2` (1,160 glyphs, ≈1.0 MB) — from approved Kaiyuan traces;
-- `seal-atlas-provisional.woff2` (9,658 glyphs, ≈9.1 MB) — from provisional Kaiyuan traces;
-- `seal-atlas-zdic.woff2` (151 glyphs, ≈99 KB) — unverified 漢典 gap fills.
+- `lxgw-seal-web.woff2` (1 chunk, 165 glyphs, 43,728 B) — from LXGW Seal;
+- `seal-atlas-reviewed.woff2` + `seal-atlas-reviewed.part-001.woff2` …
+  `part-009.woff2` (10 chunks, 1,160 glyphs, 1,107,652 B total) — from approved Kaiyuan
+  traces;
+- `seal-atlas-provisional.woff2` + `seal-atlas-provisional.part-001.woff2` …
+  `part-075.woff2` (76 chunks, 9,658 glyphs, 9,684,620 B total) — from provisional Kaiyuan
+  traces;
+- `seal-atlas-zdic.woff2` (1 chunk, 151 glyphs, 101,020 B) — unverified 漢典 gap fills.
 
 UI and body text use system font stacks; no other font files are distributed. Do not extract
 the WOFF2 subsets for use as desktop fonts.

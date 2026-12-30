@@ -24,7 +24,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Verify bundled data and licences (92 checks without the research cache)
+      - name: Verify bundled data and licences (115 checks without the research cache)
         run: npm run data:verify
       - run: npm test
       - run: npm run build
@@ -42,6 +42,8 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
       - run: npm run build
+      - name: Check default first-load payload budget
+        run: npm run payload:check
       - name: Run E2E suite against the static build
         run: npm run test:e2e
       - name: Upload E2E artifacts

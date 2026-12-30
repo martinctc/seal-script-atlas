@@ -322,18 +322,20 @@ export async function runZh(page, report) {
       initial.tiles[0]?.glyphTitle === "U+3D003 · 霞鶩篆書",
     JSON.stringify([initial.tiles[0]?.glyphAria, initial.tiles[0]?.glyphTitle]),
   );
-  const zhFontStatus = Object.fromEntries(initial.fonts.map((f) => [f.family, f.status]));
+  const zhLoadedFamilies = new Set(
+    initial.fonts.filter((f) => f.status === "loaded").map((f) => f.family),
+  );
   ok(
-    "zh: three reviewed/provisional webfonts loaded on default preset",
-    ["Seal Atlas LXGW", "Seal Atlas Reviewed", "Seal Atlas Provisional"].every(
-      (f) => zhFontStatus[f] === "loaded",
+    "zh: three reviewed/provisional webfont families loaded on default preset",
+    ["Seal Atlas LXGW", "Seal Atlas Reviewed", "Seal Atlas Provisional"].every((f) =>
+      zhLoadedFamilies.has(f),
     ),
-    JSON.stringify(zhFontStatus),
+    JSON.stringify([...zhLoadedFamilies]),
   );
   ok(
     "zh: zdic webfont is not loaded until a zdic glyph is shown",
-    zhFontStatus["Seal Atlas Zdic"] !== "loaded",
-    JSON.stringify(zhFontStatus),
+    !zhLoadedFamilies.has("Seal Atlas Zdic"),
+    JSON.stringify([...zhLoadedFamilies]),
   );
   ok("zh: no horizontal overflow desktop", initial.overflow.doc <= initial.overflow.win, JSON.stringify(initial.overflow));
   eq("zh: legend aria", initial.legendAria, "圖例");

@@ -1,38 +1,9 @@
 /* --------------------------------------------------------------------------
    Webfonts — derived, web-only WOFF2 assets built by scripts/build_assets.py.
    Kept under their own family aliases so the glyph tier is explicit per span.
+   The generated file declares unicode-range chunks for the large tiers.
    -------------------------------------------------------------------------- */
-@font-face {
-  font-family: "Seal Atlas LXGW";
-  src: url("/fonts/lxgw-seal-web.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "Seal Atlas Reviewed";
-  src: url("/fonts/seal-atlas-reviewed.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "Seal Atlas Provisional";
-  src: url("/fonts/seal-atlas-provisional.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
-
-@font-face {
-  font-family: "Seal Atlas Zdic";
-  src: url("/fonts/seal-atlas-zdic.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: block;
-}
+@import "./font-faces.css";
 
 :root {
   --paper: #f3ecdf;

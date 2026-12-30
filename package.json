@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:e2e": "node e2e/e2e.mjs",
+    "payload:check": "node scripts/check_payload.mjs",
     "data:fetch": "node scripts/fetch_sources.mjs",
     "data:build": "python scripts/build_assets.py",
     "data:verify": "node scripts/verify_data.mjs"

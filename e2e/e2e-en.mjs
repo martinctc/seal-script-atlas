@@ -283,13 +283,15 @@ export async function runEn(page, report) {
       initial.tiles[0]?.glyphTitle === "U+3D003 · LXGW Seal",
     JSON.stringify([initial.tiles[0]?.glyphAria, initial.tiles[0]?.glyphTitle]),
   );
-  const fontStatus = Object.fromEntries(initial.fonts.map((f) => [f.family, f.status]));
+  const loadedFamilies = new Set(
+    initial.fonts.filter((f) => f.status === "loaded").map((f) => f.family),
+  );
   ok(
-    "en: three reviewed/provisional webfonts loaded on default preset",
-    ["Seal Atlas LXGW", "Seal Atlas Reviewed", "Seal Atlas Provisional"].every(
-      (f) => fontStatus[f] === "loaded",
+    "en: three reviewed/provisional webfont families loaded on default preset",
+    ["Seal Atlas LXGW", "Seal Atlas Reviewed", "Seal Atlas Provisional"].every((f) =>
+      loadedFamilies.has(f),
     ),
-    JSON.stringify(fontStatus),
+    JSON.stringify([...loadedFamilies]),
   );
   ok("en: no horizontal overflow desktop", initial.overflow.doc <= initial.overflow.win, JSON.stringify(initial.overflow));
   eq("en: legend aria", initial.legendAria, "Legend");

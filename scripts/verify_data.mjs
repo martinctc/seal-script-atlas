@@ -11,7 +11,7 @@
  *      ($SEAL_RESEARCH_DIR or .cache/seal-research); skipped otherwise.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -416,15 +416,168 @@ check(
 // Fonts and licences
 // ---------------------------------------------------------------------------
 group("Fonts (public/fonts)");
-for (const file of ["lxgw-seal-web.woff2", "seal-atlas-reviewed.woff2", "seal-atlas-provisional.woff2", "seal-atlas-zdic.woff2"]) {
-  const full = path.join(ROOT, "public", "fonts", file);
-  if (!existsSync(full)) {
-    check(false, `missing font ${file}`);
+const fontManifest = readJson("src/data/font-chunks.json");
+check(fontManifest.version === 1 && fontManifest.chunkSize === 128, "font-chunks.json version/chunkSize mismatch");
+const FONT_FAMILIES = {
+  lxgw: "Seal Atlas LXGW",
+  reviewed: "Seal Atlas Reviewed",
+  provisional: "Seal Atlas Provisional",
+  zdic: "Seal Atlas Zdic",
+};
+const fontTierCps = {
+  lxgw: new Set(),
+  reviewed: new Set(),
+  provisional: new Set(),
+  zdic: new Set(),
+};
+for (const [hex, entry] of Object.entries(glyphs.glyphs)) {
+  if (entry.tier in fontTierCps) fontTierCps[entry.tier].add(hex);
+}
+function parseUnicodeRange(text) {
+  const ranges = [];
+  for (const part of String(text).split(",")) {
+    const match = /^U\+([0-9A-F]{4,6})(?:-([0-9A-F]{4,6}))?$/i.exec(part.trim());
+    if (!match) return null;
+    const start = Number.parseInt(match[1], 16);
+    const end = match[2] ? Number.parseInt(match[2], 16) : start;
+    if (end < start) return null;
+    ranges.push([start, end]);
+  }
+  return ranges.length > 0 ? ranges : null;
+}
+const hexFromCodePoint = (cp) => cp.toString(16).toUpperCase().padStart(5, "0");
+const manifestFiles = [];
+const chunkCpsByTier = { lxgw: [], reviewed: [], provisional: [], zdic: [] };
+const chunkFilesSeen = new Set();
+let rangeErrors = 0;
+let coverageErrors = 0;
+let layoutErrors = 0;
+let fontFileErrors = 0;
+for (const tier of ["lxgw", "reviewed", "provisional", "zdic"]) {
+  const tierManifest = fontManifest.tiers?.[tier];
+  check(Boolean(tierManifest) && tierManifest.family === FONT_FAMILIES[tier], `font manifest metadata mismatch for ${tier}`);
+  const chunks = tierManifest?.chunks;
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    check(false, `font manifest has no chunks for ${tier}`);
     continue;
   }
-  const bytes = readFileSync(full);
-  check(bytes.length > 1024 && bytes.subarray(0, 4).toString("latin1") === "wOF2", `${file} is not a non-empty WOFF2 file`);
+  if (tier === "lxgw" || tier === "zdic") {
+    check(chunks.length === 1, `${tier} should remain a single font file`);
+  } else {
+    check(chunks.length >= 2, `${tier} should be split into multiple chunks`);
+  }
+  const seen = new Set();
+  for (let index = 0; index < chunks.length; index += 1) {
+    const chunk = chunks[index];
+    const expectedFile =
+      tier === "lxgw"
+        ? "lxgw-seal-web.woff2"
+        : tier === "zdic"
+          ? "seal-atlas-zdic.woff2"
+          : index === 0
+            ? `seal-atlas-${tier}.woff2`
+            : `seal-atlas-${tier}.part-${String(index).padStart(3, "0")}.woff2`;
+    if (chunk.file !== expectedFile) {
+      layoutErrors += 1;
+      check(false, `unexpected font chunk filename ${chunk.file} (expected ${expectedFile})`);
+    }
+    if (chunkFilesSeen.has(chunk.file)) {
+      fontFileErrors += 1;
+      check(false, `duplicate font chunk reference ${chunk.file}`);
+    }
+    chunkFilesSeen.add(chunk.file);
+    manifestFiles.push(chunk.file);
+    const full = path.join(ROOT, "public", "fonts", chunk.file);
+    if (!existsSync(full)) {
+      fontFileErrors += 1;
+      check(false, `missing font ${chunk.file}`);
+    } else {
+      const bytes = readFileSync(full);
+      if (!(bytes.length > 1024 && bytes.subarray(0, 4).toString("latin1") === "wOF2")) {
+        fontFileErrors += 1;
+        check(false, `${chunk.file} is not a non-empty WOFF2 file`);
+      }
+    }
+    const ranges = parseUnicodeRange(chunk.unicodeRange);
+    if (!ranges) {
+      rangeErrors += 1;
+      check(false, `${chunk.file} has an invalid CSS unicode-range`);
+      chunkCpsByTier[tier].push(new Set());
+      continue;
+    }
+    const cps = new Set();
+    let count = 0;
+    for (const [start, end] of ranges) {
+      for (let cp = start; cp <= end; cp += 1) {
+        const hex = hexFromCodePoint(cp);
+        count += 1;
+        if (!fontTierCps[tier].has(hex)) coverageErrors += 1;
+        if (seen.has(hex)) coverageErrors += 1;
+        seen.add(hex);
+        cps.add(hex);
+      }
+    }
+    chunkCpsByTier[tier].push(cps);
+    if (count !== chunk.glyphCount) rangeErrors += 1;
+    if (tier === "reviewed" || tier === "provisional") {
+      if (index > 0 && (chunk.glyphCount > 128 || (index < chunks.length - 1 && chunk.glyphCount !== 128))) {
+        layoutErrors += 1;
+      }
+    }
+  }
+  check(seen.size === fontTierCps[tier].size, `${tier} manifest covers ${seen.size}/${fontTierCps[tier].size} glyph code points`);
+  check([...fontTierCps[tier]].every((hex) => seen.has(hex)), `${tier} manifest does not cover every ${tier} glyph`);
 }
+check(rangeErrors === 0, `${rangeErrors} font chunk unicode-range/glyphCount errors`);
+check(coverageErrors === 0, `${coverageErrors} font chunk code points are uncovered, extra, or duplicated`);
+check(layoutErrors === 0, `${layoutErrors} font chunk layout/naming errors`);
+check(fontFileErrors === 0, `${fontFileErrors} font chunk file errors`);
+const actualFontFiles = readdirSync(path.join(ROOT, "public", "fonts"))
+  .filter((file) => file.endsWith(".woff2"))
+  .sort();
+check(
+  JSON.stringify(actualFontFiles) === JSON.stringify([...manifestFiles].sort()),
+  `public/fonts WOFF2 files do not match the manifest (${actualFontFiles.length} files vs ${manifestFiles.length} manifest entries)`,
+);
+
+const presetSource = readFileSync(path.join(ROOT, "src", "lib", "presets.ts"), "utf8");
+const presetChars = new Set();
+for (const match of presetSource.matchAll(/text:\s*("(?:[^"\\]|\\.)*")/g)) {
+  for (const ch of JSON.parse(match[1])) presetChars.add(ch);
+}
+let presetStarterErrors = 0;
+for (const tier of ["reviewed", "provisional"]) {
+  const starter = chunkCpsByTier[tier][0] ?? new Set();
+  for (const identity of identities) {
+    if (!presetChars.has(identity.modern)) continue;
+    const hex = hexOf(String.fromCodePoint(identity.cp));
+    if (glyphs.glyphs[hex]?.tier !== tier) continue;
+    if (!starter.has(hex)) presetStarterErrors += 1;
+  }
+}
+check(presetStarterErrors === 0, `${presetStarterErrors} bundled-preset glyphs are missing from their tier starter chunk`);
+
+const fontFacesPath = path.join(ROOT, "src", "font-faces.css");
+check(existsSync(fontFacesPath), "missing generated src/font-faces.css");
+if (existsSync(fontFacesPath)) {
+  const fontFaces = readFileSync(fontFacesPath, "utf8");
+  check(
+    (fontFaces.match(/@font-face\s*\{/g) ?? []).length === manifestFiles.length,
+    "src/font-faces.css @font-face count does not match the manifest",
+  );
+  let cssMismatch = 0;
+  for (const tier of ["lxgw", "reviewed", "provisional", "zdic"]) {
+    for (const chunk of fontManifest.tiers[tier].chunks) {
+      if (!fontFaces.includes(`/fonts/${chunk.file}`) || !fontFaces.includes(chunk.unicodeRange)) cssMismatch += 1;
+    }
+  }
+  check(cssMismatch === 0, `${cssMismatch} generated @font-face rules disagree with the manifest`);
+}
+const stylesSource = readFileSync(path.join(ROOT, "src", "styles.css"), "utf8");
+check(
+  stylesSource.includes('@import "./font-faces.css";') && !stylesSource.includes("@font-face"),
+  "src/styles.css must import the generated font-faces.css instead of hard-coding @font-face rules",
+);
 
 group("Licences (public/licenses)");
 const licences = [

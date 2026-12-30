@@ -59,6 +59,24 @@ a `seal_character` inside our set of 11,328 Seal identities. Examples:
 | 1000 | 䞪 | 剕 | U+5255 |
 | 1001 | 𧾝 | 剖 | U+5256 |
 
+A follow-up probe on 2026-12-30 (all main entries plus their variants) shows the field is a
+synthetic CJK sequence roughly in entry/variant order, not Unicode Seal:
+
+- **11,086 `seal_character` rows** (9,833 main entries + 1,253 variants) with **11,082 unique
+  values**. Four values occur twice: `U+51CA` (entries 873 右 and 1896 右), `U+51F3`
+  (entry 912 吁, entry 3055 𠮱), `U+550E` (entry 1616 誤, entry 1658 誤) and `U+550F`
+  (entry 1617 詿, entry 1657 詿).
+- **35 gaps in the code-point sequence** (for example `U+5AC0`, `U+75FB` and the consecutive
+  `U+795D`–`U+7962`), so it is not even a dense 0-based index.
+- A naive offset mapping `U+3D000 + (seal_character - U+4E00)` runs into identities whose
+  modern referent diverges almost immediately: at offset 6 the shifted identity is `丄` while
+  the row is `丄,上` with an intervening variant; at offset 8 the shifted identity is `上`
+  while the row is entry 7 `帝`. Only **6 of 11,086 rows** coincide with their identity's
+  modern referent under that offset, and the ordering differs from Unicode's identities
+  because of variant/selection differences.
+- The variant rows carry their own `seal_character`; they are not a separate Unicode key and
+  would need an independent identity-level crosswalk.
+
 These values cannot be treated as Unicode Seal characters, and mapping them by visual shape
 or code order would be guesswork. The encoding would need to be understood from upstream or a
 separate authoritative crosswalk before it could be used as a join key.
@@ -144,5 +162,7 @@ yet.
 The figures above were produced on 2026-12-29 against the bundled
 `src/data/seal-data.json` (11,328 identities) and a shallow clone of upstream at
 `6553a350763ce4feca2c5d1cc2cad7e594dc2975`, indexing each entry by `wordhead` and by every
-value in `indexes`, then comparing with `identities[].modern`. No upstream data was copied
-into this repository.
+value in `indexes`, then comparing with `identities[].modern`. The `seal_character` sequence
+probe (row counts, duplicate values, gaps and offset comparison) was run against the same
+upstream commit and bundled identities on 2026-12-30. No upstream data was copied or
+committed into this repository.

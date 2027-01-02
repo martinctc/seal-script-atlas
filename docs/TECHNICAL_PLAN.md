@@ -1,8 +1,9 @@
 # 小篆 Atlas — technical plan
 
 Status: written before implementation, 2026-12-24. This plan is intentionally short; the
-implementation and its README carry the detail. Paths, counts and status names below were
-reconciled with the delivered build on 2026-12-24, again on 2026-12-25 after the 漢典 gap-fill
+implementation, the README and the topic guides in `docs/` carry the detail. Paths, counts
+and status names below were reconciled with the delivered build on 2026-12-24, again on
+2026-12-25 after the 漢典 gap-fill
 tier and the Kaiyuan licence remediation were added, on 2026-12-26 after the bundled examples
 moved to Traditional input and the bilingual UI toggle was added, on 2026-12-29 after
 native toggle labels, E2E/CI, lazy data loading, webfont failure handling, share/print/a11y
@@ -212,8 +213,9 @@ All steps are pure lookups over committed JSON; no network calls at runtime.
   `kSEAL_*Src` source properties are normative.
 - **OpenCC pin is not a release tag.** `553a897` sits after 1.4.2 (the repo still reports
   1.4.2) and introduces the Unicode 18.0 Seal dictionaries; pin updates must be deliberate
-  and follow the OpenCC pin-update checklist in README (update fetch/build pins, rebuild,
-  review semantic diff and worked examples, re-run verify/tests/E2E, update docs/licence).
+  and follow the [OpenCC pin-update checklist](development.md#opencc-pin-update-checklist)
+  (update fetch/build pins, rebuild, review semantic diff and worked examples, re-run
+  verify/tests/E2E, update docs/licence).
 - **正篆 / 重文 classification is not in Unicode data.** The UI calls the first identity
   “preferred for this transcription” and avoids asserting 正篆 status. The Apache-2.0
   `shuowenjiezi/shuowen` dataset was evaluated at commit
